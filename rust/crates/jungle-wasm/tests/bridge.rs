@@ -124,6 +124,10 @@ fn engine_info_reports_version_and_backend() {
         res["data"]["rulesDigest"],
         "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63"
     );
+    assert_eq!(
+        res["data"]["githubUrl"],
+        "https://github.com/xmiao76/claude_cc_jungle_web"
+    );
     for key in ["gameVersion", "model", "codeAgent", "runtime"] {
         assert!(!res["data"][key].as_str().unwrap().is_empty(), "{key}");
     }
@@ -199,6 +203,56 @@ fn ai_move_plays_a_legal_move_and_flips_turn() {
 fn ai_move_respects_an_explicit_budget() {
     let mut s = fresh();
     assert_eq!(call(s.ai_move(Some(200)))["ok"], true);
+}
+
+fn search_of(res: &Value) -> (u64, u64) {
+    let search = &res["data"]["search"];
+    (
+        search["timeMs"].as_u64().unwrap(),
+        search["depth"].as_u64().unwrap(),
+    )
+}
+
+/// jungle_prompt.md, "AI thinking time": Hard thinks for the time it is given
+/// -- the shell passes what is left of its one second -- and no longer.
+#[test]
+fn hard_spends_the_whole_budget_it_is_given() {
+    let mut s = Session::new();
+    s.new_game(2, "red");
+    let res = call(s.ai_move(Some(300)));
+    assert_eq!(res["ok"], true, "{res}");
+    let (ms, depth) = search_of(&res);
+    assert!(
+        (290..=550).contains(&ms),
+        "Hard answered after {ms} ms of 300"
+    );
+    assert!(depth >= 6, "Hard reached only depth {depth}");
+}
+
+#[test]
+fn no_move_thinks_past_one_second() {
+    for budget in [None, Some(5_000)] {
+        let mut s = Session::new();
+        s.new_game(2, "red");
+        let res = call(s.ai_move(budget));
+        let (ms, _) = search_of(&res);
+        assert!(
+            (990..=1_300).contains(&ms),
+            "Hard with {budget:?} thought for {ms} ms, not one second"
+        );
+    }
+}
+
+#[test]
+fn easy_and_medium_stay_depth_limited() {
+    for (difficulty, depth) in [(0, 3), (1, 5)] {
+        let mut s = Session::new();
+        s.new_game(difficulty, "red");
+        let res = call(s.ai_move(None));
+        let (ms, reached) = search_of(&res);
+        assert_eq!(reached, depth, "difficulty {difficulty}");
+        assert!(ms < 1_000, "difficulty {difficulty} took {ms} ms");
+    }
 }
 
 #[test]

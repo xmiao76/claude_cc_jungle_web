@@ -39,7 +39,7 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 | Build **everything** (site engine, Arena entrant, fixture, host bundle, CLI) | `npm run build` (needs `wasm-pack`; Rust is pinned by `rust/rust-toolchain.toml`) |
 | Build only the site engine / only the Arena outputs | `npm run build:wasm` / `npm run build:arena` |
 | Dev server | `npm run dev` → http://localhost:8788 (game), http://localhost:8788/conformance/ (host); also serves `release/` at `/release/` (local only, never deployed) |
-| Admission checklist on any entrant | `node tools/admission.mjs public/arena/jungle-claude-3.0.0.wasm` |
+| Admission checklist on any entrant | `node tools/admission.mjs public/arena/jungle-claude-3.1.0.wasm` |
 | Rust tests | `npm run test:rust` |
 | Python tests | `.venv/Scripts/python -m pytest` |
 | JS unit tests (referee vs corpus, controller, client) | `npm run test:js` |
@@ -120,6 +120,18 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 - `info().title` is **"Claude Jungle"** forever (the Arena groups by title);
   bump the version in `rust/Cargo.toml` *and* `package.json` (the build checks
   they agree).
+- `info().github-url` is required (admission #6): `repository` in
+  `rust/Cargo.toml` `[workspace.package]`, read via `CARGO_PKG_REPOSITORY`;
+  `package.json` `repository.url` must match (the build checks). The accepted
+  shape is the Arena's own pattern, `https://github.com/<owner>/<repo>`, kept
+  once in `public/js/github-url.js` (and as `is_github_repo_url` in Rust).
+- **AI thinking time (standalone only): one second per move at every level**,
+  measured from the controller's request (`MOVE_TIME_LIMIT_MS`,
+  `REPLY_RESERVE_MS` in `game-controller.js` → a wall-clock `deadline` → the
+  worker → `ai_move(ms)`, capped at 1000 in `session.rs`). Hard sets
+  `Limits::full_movetime` and spends all of it unless the move is forced or a
+  mate is proven. Nothing may sit between the request and the reply; the E2E
+  suite checks every Hard move of a full game arrives within 1 s.
 - Eval symmetry: `evaluate(BLUE) == -evaluate(BLACK)` (pinned on both sides).
 - Fixed-depth signature tests in `tests/python/test_strength.py` pin the *Python*
   engine's behavior byte-for-byte; if one fails, a change leaked outside its flag.

@@ -84,6 +84,20 @@ pub struct Limits {
     /// which is how a seeded shuffle of this list varies play reproducibly.
     /// Moves the engine itself would not generate are dropped.
     pub root_moves: Option<Vec<Move>>,
+    /// Spend the whole `movetime`: keep deepening until the deadline.
+    ///
+    /// By default iterative deepening declines to start an iteration it
+    /// predicts will not finish (1.5 times the last one), so a search usually
+    /// answers before its deadline. The standalone game's Hard level instead
+    /// thinks for its full second (jungle_prompt.md, "AI thinking time"): it
+    /// answers sooner only when more search cannot change the move -- a single
+    /// legal move, or a proven mate either way. The deadline stops it mid-
+    /// iteration; the move then comes from the deepest search, the interrupted
+    /// one counting once its first root move (the previous best) is done.
+    ///
+    /// Inert without `movetime`, so node-budgeted searches -- the Arena policy,
+    /// `--nodes` A/B matches -- are unaffected.
+    pub full_movetime: bool,
 }
 
 impl Limits {
@@ -331,7 +345,8 @@ impl Searcher {
         for depth in 1..=max_depth {
             // Don't start an iteration we can predict will not finish; the
             // partial result is usually worth less than the time it costs.
-            if depth > 1 {
+            // Not under `full_movetime`, which spends the clock to the end.
+            if depth > 1 && !limits.full_movetime {
                 if let Some(d) = self.deadline_ms {
                     if now_ms() + last_iteration_ms * 1.5 > d {
                         break;

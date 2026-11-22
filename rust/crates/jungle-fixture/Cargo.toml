@@ -5,6 +5,7 @@ version = "1.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 # Deliberately independent of the engine crates: the fixture shares nothing
 # with the entrant under test except the WIT contract.

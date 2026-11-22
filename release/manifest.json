@@ -1,12 +1,13 @@
 {
-  "file": "jungle-claude-3.0.0.wasm",
-  "size": 385358,
-  "sha256": "9a39ae65e2c5649dece14e7186dc62d720d858fafff92dfff833cce83496ab89",
+  "file": "jungle-claude-3.1.0.wasm",
+  "size": 385760,
+  "sha256": "df630c97c698bd369ae919246972bd8704efcdfe7cee7957f3d4a9e861e3be2b",
   "metadata": {
     "title": "Claude Jungle",
-    "gameVersion": "3.0.0",
+    "gameVersion": "3.1.0",
     "model": "Claude Opus 5.5",
     "codeAgent": "Claude Code",
+    "githubUrl": "https://github.com/xmiao76/claude_cc_jungle_web",
     "engineVersion": "jungle-search 3.0: alpha-beta PVS with quiescence",
     "runtime": "Rust 1.94.1, wasm32-unknown-unknown, WebAssembly Component Model",
     "rulesId": "desktop-jungle-v1",
@@ -18,7 +19,7 @@
       "n": 1,
       "name": "size",
       "ok": true,
-      "detail": "385358 bytes"
+      "detail": "385760 bytes"
     },
     {
       "n": 2,
@@ -30,7 +31,7 @@
       "n": 3,
       "name": "identity",
       "ok": true,
-      "detail": "9a39ae65e2c5649dece14e7186dc62d720d858fafff92dfff833cce83496ab89"
+      "detail": "df630c97c698bd369ae919246972bd8704efcdfe7cee7957f3d4a9e861e3be2b"
     },
     {
       "n": 4,
@@ -42,19 +43,19 @@
       "n": 5,
       "name": "transpilation",
       "ok": true,
-      "detail": "115 ms"
+      "detail": "101 ms"
     },
     {
       "n": 6,
       "name": "metadata",
       "ok": true,
-      "detail": "Claude Jungle 3.0.0"
+      "detail": "Claude Jungle 3.1.0"
     },
     {
       "n": 7,
       "name": "smoke test",
       "ok": true,
-      "detail": "27 ms, 448x576, 1032192 bytes"
+      "detail": "26 ms, 448x576, 1032192 bytes"
     }
   ],
   "arena": {

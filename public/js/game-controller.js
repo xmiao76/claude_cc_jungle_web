@@ -17,6 +17,22 @@ import { colRowOf, otherSide, sideName } from './coords.js';
 
 export const AVA_DELAY_MS = { slow: 900, normal: 400, fast: 40 };
 
+/**
+ * The AI's thinking time per move (jungle_prompt.md, "AI thinking time"): one
+ * second, measured from the moment this controller asks for the move, with the
+ * worker messaging inside it. Hard spends all of it unless the move is forced
+ * or a mate is proven; Easy and Medium are depth-limited and answer sooner.
+ */
+export const MOVE_TIME_LIMIT_MS = 1000;
+/**
+ * The part of that second the search leaves for the way back: its last clock
+ * poll (every 2048 nodes), unwinding, building the reply, postMessage, and
+ * this thread picking the reply up. With 60 ms the slowest of 404 Hard moves
+ * measured across three browsers arrived at 969 ms; 100 ms leaves room for a
+ * busier machine at the cost of 4% of the search.
+ */
+export const REPLY_RESERVE_MS = 100;
+
 export const REASON_TEXT = {
   den: 'reached the enemy den',
   elimination: 'captured every enemy piece',
@@ -49,8 +65,10 @@ export class GameController {
    *                              onGameOver(summary), onFatal(message),
    *                              animationDone(): Promise }
    * @param {Function} [deps.schedule] setTimeout-like, injectable for tests
+   * @param {Function} [deps.now] the wall clock in ms, shared with the worker
+   *                              (Date.now), injectable for tests
    */
-  constructor({ engine, view = {}, schedule = (fn, ms) => setTimeout(fn, ms) }) {
+  constructor({ engine, view = {}, schedule = (fn, ms) => setTimeout(fn, ms), now = () => Date.now() }) {
     this.engine = engine;
     this.view = {
       onState: noop, onStatus: noop, onGameOver: noop, onFatal: noop,
@@ -58,6 +76,7 @@ export class GameController {
       ...view,
     };
     this.schedule = schedule;
+    this.now = now;
     this.settings = {
       mode: 'hva',          // hva | ava
       difficulty: 1,        // 0 easy, 1 medium, 2 hard
@@ -72,6 +91,9 @@ export class GameController {
     this.aiThinking = false;
     this.paused = false;
     this.lastSearch = null;
+    // Milliseconds from each AI request to its reply arriving here, this game:
+    // the evidence that every move reaches the UI within its second.
+    this.aiLatencies = [];
     this.gen = 0;
     this.busy = false;
   }
@@ -118,6 +140,7 @@ export class GameController {
     const gen = ++this.gen;
     this.paused = false;
     this.lastSearch = null;
+    this.aiLatencies = [];
     // No input on the previous game's board while the new one is set up.
     this.busy = true;
     this.view.onStatus();
@@ -235,11 +258,14 @@ export class GameController {
     if (this.aiThinking) return;
     this.aiThinking = true;
     this.view.onStatus();
+    // The second starts now: a request queued behind a worker restart or
+    // replay spends its own time, which the worker takes off the search.
+    const requestedAt = this.now();
     let res;
     try {
       res = this.nodeBudget
         ? await this.engine.aiMoveNodes(this.nodeBudget.nodes, this.nodeBudget.seed)
-        : await this.engine.aiMove();
+        : await this.engine.aiMove({ deadline: requestedAt + MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS });
     } catch (err) {
       if (gen === this.gen) this.aiThinking = false;
       if (err instanceof CancelledError || gen !== this.gen) return;
@@ -247,6 +273,8 @@ export class GameController {
       return;
     }
     if (gen !== this.gen) return;
+    // The move has reached the UI; what follows is presentation.
+    this.aiLatencies.push(this.now() - requestedAt);
     // Let the previous move's animation finish before this one starts.
     await this.view.animationDone();
     if (gen !== this.gen) return;

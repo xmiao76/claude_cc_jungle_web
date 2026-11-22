@@ -19,7 +19,7 @@
 //      (info(), size, SHA-256, admission results), the WIT and host types.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +82,13 @@ async function main() {
   const version = report.metadata.gameVersion;
   const file = `${target.stem}-${version}.wasm`;
   mkdirSync(target.dir, { recursive: true });
+  // One version per directory: public/ is deployed as it stands, and an older
+  // entrant left beside the manifest would be published under a stale name.
+  for (const old of readdirSync(target.dir)) {
+    if (old.startsWith(`${target.stem}-`) && /\.wasm(\.sha256)?$/.test(old) && !old.startsWith(file)) {
+      rmSync(join(target.dir, old));
+    }
+  }
   writeFileSync(join(target.dir, file), component);
   writeFileSync(join(target.dir, `${file}.sha256`), `${report.sha256}  ${file}\n`);
 

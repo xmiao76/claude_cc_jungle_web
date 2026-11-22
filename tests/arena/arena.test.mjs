@@ -112,6 +112,9 @@ test('info() matches the manifest and the site', async () => {
   assert.equal(info.title, 'Claude Jungle');
   assert.equal(info.rulesId, 'desktop-jungle-v1');
   assert.equal(info.rulesDigest, 'a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63');
+  // github-url: the public repository, as rust/Cargo.toml and package.json state it.
+  assert.equal(info.githubUrl, 'https://github.com/xmiao76/claude_cc_jungle_web');
+  assert.equal(info.githubUrl, JSON.parse(readFileSync(path('package.json'), 'utf8')).repository.url);
   // info() needs no init, and render works before init too.
   const rec = frameRecorder();
   const bare = await instantiateEntrant(release, rec.present);

@@ -78,6 +78,7 @@ function readme(m, sha, size, single) {
     `| SHA-256 | \`${sha}\` |`,
     `| Title / version | ${i.title} ${i.gameVersion} |`,
     `| Model / code agent | ${i.model} / ${i.codeAgent} |`,
+    `| Source code | ${i.githubUrl} |`,
     `| Engine | ${i.engineVersion} |`,
     `| Runtime | ${i.runtime} |`,
     `| Rules | ${i.rulesId} (\`${i.rulesDigest}\`) |`,

@@ -97,16 +97,21 @@ for (const difficulty of [0, 1, 2]) {
   check(play() === play(), 'aiMoveNodes is deterministic for a fixed budget and seed');
 }
 
-// Hard must actually use its clock. The Python engine's Easy and Medium set a
-// time limit of 999,999 seconds and were bounded by nothing; this pins that the
-// wasm build honours a budget on every level.
+// Hard must actually use its clock, all of it and no more (jungle_prompt.md,
+// "AI thinking time": one second per move; the shell passes what is left of
+// it). The Python engine's Easy and Medium set a time limit of 999,999 seconds
+// and were bounded by nothing; this pins that the wasm build honours a budget.
 {
   call('newGame', 2, 'red');
   const t = performance.now();
   const mv = call('aiMove', 500);
   const dt = performance.now() - t;
   check(mv.ok, 'hard aiMove with a 500ms budget');
-  check(dt < 2000, `hard aiMove respected its budget (${Math.round(dt)}ms for 500ms asked)`);
+  check(dt >= 480 && dt < 650, `hard aiMove spent its budget (${Math.round(dt)}ms for 500ms asked)`);
+  const t2 = performance.now();
+  call('aiMove', 5000);
+  const dt2 = performance.now() - t2;
+  check(dt2 >= 980 && dt2 < 1150, `hard aiMove stops at one second (${Math.round(dt2)}ms for 5000ms asked)`);
 }
 
 // What the browser actually gets. The engine reports its own depth and node
@@ -120,7 +125,7 @@ for (const difficulty of [0, 1, 2]) {
   let ms = 0;
   const depths = [];
   for (let ply = 0; ply < 3; ply++) {
-    const mv = call('aiMove', 2000);
+    const mv = call('aiMove', 1000); // Hard's full second
     if (!mv.ok || !mv.data.search) { check(false, 'bench ply reported no search info'); break; }
     const s = mv.data.search;
     nodes += s.nodes;

@@ -12,11 +12,13 @@ const FIELDS = [
   ['gameVersion', 'Version'],
   ['model', 'Model'],
   ['codeAgent', 'Code agent'],
+  ['githubUrl', 'Source code'],
   ['rulesId', 'Rules'],
   ['rulesDigest', 'Rules digest'],
 ];
 
 import { fetchResource } from './resources.js';
+import { setGithubLink } from './github-url.js';
 
 export async function sha256Hex(bytes) {
   // SubtleCrypto exists only in secure contexts (https, localhost, file:// in
@@ -91,7 +93,16 @@ export async function setupArenaPanel({ base = 'arena/' } = {}) {
     const dt = document.createElement('dt');
     dt.textContent = label;
     const dd = document.createElement('dd');
-    dd.textContent = manifest.metadata[key] || '—';
+    if (key === 'githubUrl') {
+      const a = document.createElement('a');
+      a.className = 'ext-link';
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      setGithubLink(a, manifest.metadata[key]);
+      dd.append(a);
+    } else {
+      dd.textContent = manifest.metadata[key] || '—';
+    }
     wrap.append(dt, dd);
     dl.append(wrap);
   }

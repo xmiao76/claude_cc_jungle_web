@@ -29,6 +29,7 @@ test('the single HTML file plays the full game from file:// with no requests', a
   await expect(page.locator('#error-overlay')).toBeHidden();
   await expect(page.locator('#id-model')).toHaveText(manifest.metadata.model);
   await expect(page.locator('#id-engine')).toContainText(`Claude Jungle ${manifest.metadata.gameVersion}`);
+  await expect(page.locator('#id-github')).toHaveAttribute('href', manifest.metadata.githubUrl);
   // All art decoded from the inlined data.
   const missing = await page.evaluate(() => {
     const a = window.__jungle.app.renderer.assets;
@@ -68,6 +69,7 @@ test('the single HTML file hands out the exact Arena .wasm, verified', async ({ 
   await page.waitForFunction(() => window.__jungle?.ready, null, { timeout: 30_000 });
   await page.locator('#arena-panel summary').click();
   await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
+  await expect(page.locator('#arena-meta a')).toHaveAttribute('href', manifest.metadata.githubUrl);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btn-download')]);
   expect(download.suggestedFilename()).toBe(manifest.file);
   const bytes = readFileSync(await download.path());

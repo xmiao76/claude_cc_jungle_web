@@ -31,10 +31,11 @@ from engine.pieces import (
 )
 from ai.minimax import AIPlayer
 
-# Per-difficulty AI time budgets for the browser (ms). Only Hard (2) uses
-# iterative deepening, so only its entry matters for search cutoff; the
-# others are safety caps passed through to get_best_move.
-AI_TIME_BUDGET_MS = {0: 1000, 1: 2000, 2: 2500}
+# Per-difficulty AI time budgets (ms): one second per move at every level, as
+# the site (session.rs MOVE_TIME_LIMIT_MS). Only Hard (2) uses iterative
+# deepening, so only its entry matters for search cutoff; the others are
+# safety caps passed through to get_best_move.
+AI_TIME_BUDGET_MS = {0: 1000, 1: 1000, 2: 1000}
 
 _WIN_REASON_DEN = "den"
 _WIN_REASON_ELIMINATION = "elimination"
@@ -186,6 +187,7 @@ def engine_info() -> str:
         "gameVersion": config.VERSION,
         "model": "Claude Opus 5.5",
         "codeAgent": "Claude Code",
+        "githubUrl": "https://github.com/xmiao76/claude_cc_jungle_web",
         "engineVersion": config.VERSION,
         "runtime": f"CPython {sys.version.split()[0]} (test oracle)",
         "rulesId": "desktop-jungle-v1",

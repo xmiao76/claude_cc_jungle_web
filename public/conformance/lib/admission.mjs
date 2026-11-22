@@ -22,6 +22,7 @@ import {
 import { timed } from './match.mjs';
 import { RULES_DIGEST, RULES_ID, legalMoves, openingSnapshot } from './referee.mjs';
 import { inProcessSeat } from './seat-inprocess.mjs';
+import { GITHUB_REPO_URL } from '../../js/github-url.js';
 
 export const MAX_BYTES = 25_165_824; // 24 MiB
 export const COMPONENT_PREAMBLE = [0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00];
@@ -31,8 +32,9 @@ export const SMOKE_LIMIT_MS = 20_000;
 export const MAX_FIELD = 160;
 export const METADATA_LIMIT_MS = 20_000;
 
+// WIT order.
 const METADATA_FIELDS = [
-  'title', 'gameVersion', 'model', 'codeAgent', 'engineVersion', 'runtime', 'rulesId', 'rulesDigest',
+  'title', 'gameVersion', 'model', 'codeAgent', 'githubUrl', 'engineVersion', 'runtime', 'rulesId', 'rulesDigest',
 ];
 
 const now = () => (globalThis.performance ?? Date).now();
@@ -56,6 +58,36 @@ export function normalizeWit(text) {
 
 /** Invisible formatting and control characters the Arena strips for display. */
 const INVISIBLE = new RegExp('[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]', 'u');
+const INVISIBLE_ALL = new RegExp(INVISIBLE.source, 'gu');
+
+const stripInvisible = (v) => v.replace(INVISIBLE_ALL, '');
+
+/**
+ * Check #6's verdict on an `info()` record: the first problem, or `null`.
+ *
+ * Judged both ways, the stricter reading of the brief and the Arena's own
+ * loader: every field but `engine-version` non-empty once control and
+ * invisible characters are stripped and the ends trimmed, and at most 160
+ * characters as sent. The rules identity is compared on the raw strings, and
+ * `github-url` must be a GitHub repository URL (../../js/github-url.js).
+ */
+export function metadataProblem(meta) {
+  if (typeof meta !== 'object' || meta === null) return 'info() did not return a metadata record';
+  if (meta.rulesId !== RULES_ID) return `rules-id ${JSON.stringify(meta.rulesId)}`;
+  if (meta.rulesDigest !== RULES_DIGEST) return `rules-digest ${JSON.stringify(meta.rulesDigest)}`;
+  for (const field of METADATA_FIELDS) {
+    const v = meta[field];
+    if (typeof v !== 'string') return `${field} is not a string`;
+    if (stripInvisible(v).trim().length === 0 && field !== 'engineVersion') {
+      return `${field} is empty${v.length ? ' once invisible characters and spaces are stripped' : ''}`;
+    }
+    if ([...v].length > MAX_FIELD) return `${field} is longer than ${MAX_FIELD}`;
+  }
+  if (!GITHUB_REPO_URL.test(stripInvisible(meta.githubUrl).trim())) {
+    return 'githubUrl is not a GitHub repository URL (https://github.com/<owner>/<repo>)';
+  }
+  return null;
+}
 
 export async function admit(bytes, toolkit, { reference, log = () => {}, makeSeat = inProcessSeat } = {}) {
   const checks = [];
@@ -146,19 +178,10 @@ export async function admit(bytes, toolkit, { reference, log = () => {}, makeSea
     }
   }
   report.metadata = meta;
-  if (meta.rulesId !== RULES_ID) return fail(6, 'metadata', `rules-id ${JSON.stringify(meta.rulesId)}`);
-  if (meta.rulesDigest !== RULES_DIGEST) return fail(6, 'metadata', `rules-digest ${JSON.stringify(meta.rulesDigest)}`);
+  const problem = metadataProblem(meta);
+  if (problem) return fail(6, 'metadata', problem);
   for (const field of METADATA_FIELDS) {
-    const v = meta[field];
-    if (typeof v !== 'string') return fail(6, 'metadata', `${field} is not a string`);
-    // Judged both ways, the stricter reading of the brief: non-empty once
-    // control and invisible characters are stripped, and at most 160 as sent.
-    const shown = v.replace(new RegExp(INVISIBLE.source, 'gu'), '');
-    if (shown.length === 0 && field !== 'engineVersion') {
-      return fail(6, 'metadata', `${field} is empty${v.length ? ' once invisible characters are stripped' : ''}`);
-    }
-    if ([...v].length > MAX_FIELD) return fail(6, 'metadata', `${field} is longer than ${MAX_FIELD}`);
-    if (shown !== v) log(`note: ${field} contains characters the Arena strips for display`);
+    if (stripInvisible(meta[field]) !== meta[field]) log(`note: ${field} contains characters the Arena strips for display`);
   }
   pass(6, 'metadata', `${meta.title} ${meta.gameVersion}`);
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run the Jungle Arena admission checklist against any entrant file.
 //
-//   node tools/admission.mjs public/arena/jungle-claude-3.0.0.wasm
+//   node tools/admission.mjs public/arena/jungle-claude-3.1.0.wasm
 //   npm run admission -- path/to/other-entrant.wasm
 //
 // Prints each of the seven checks the Arena's Upload page applies, in order,

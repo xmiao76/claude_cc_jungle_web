@@ -5,7 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GameController, describeResult } from '../../public/js/game-controller.js';
+import {
+  GameController, MOVE_TIME_LIMIT_MS, REPLY_RESERVE_MS, describeResult,
+} from '../../public/js/game-controller.js';
 import { CancelledError } from '../../public/js/worker-client.js';
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -27,6 +29,7 @@ function fakeEngine() {
   const e = {
     calls,
     ai,
+    aiArgs: [], // what each aiMove call was given
     pendingCount: 0,
     restarts: 0,
     async restart() {
@@ -45,8 +48,9 @@ function fakeEngine() {
         plyCount: game.plyCount + 1, moves: [...game.moves, [fr * 7 + fc, tr * 7 + tc]] });
       return { move: { fc, fr, tc, tr, captured: 0 }, moverPid: 1, state: game };
     },
-    aiMove() {
+    aiMove(opts) {
       calls.push(['aiMove']);
+      e.aiArgs.push(opts);
       e.pendingCount = 1;
       return new Promise((resolve, reject) => ai.push({ resolve, reject }));
     },
@@ -76,11 +80,12 @@ function fakeEngine() {
   return e;
 }
 
-function controller(engine, schedule = () => {}) {
+function controller(engine, schedule = () => {}, now = undefined) {
   const seen = { states: [], overs: [], fatals: [] };
   const c = new GameController({
     engine,
     schedule,
+    ...(now ? { now } : {}),
     view: {
       onState: (s) => seen.states.push(s),
       onGameOver: (r) => seen.overs.push(r),
@@ -300,4 +305,74 @@ test('no input on the old board while a new game is being set up', async () => {
   workers[1].releaseInit();
   await starting;
   assert.equal(c.humanToMove, true);
+});
+
+// -- the AI's one second (jungle_prompt.md, "AI thinking time") ---------------
+
+/** A wall clock the test moves by hand. */
+function fakeClock(t = 10_000) {
+  const clock = { t, now: () => clock.t };
+  return clock;
+}
+
+test('the AI gets one second from its request, minus the reply reserve', async () => {
+  assert.equal(MOVE_TIME_LIMIT_MS, 1000);
+  assert.ok(REPLY_RESERVE_MS > 0 && REPLY_RESERVE_MS < 200);
+  const e = fakeEngine();
+  const clock = fakeClock();
+  const { c } = controller(e, () => {}, clock.now);
+  await c.startGame({ mode: 'hva', difficulty: 2, firstSide: 'red', humanSide: 'blue' });
+  assert.deepEqual(e.aiArgs, [{ deadline: 10_000 + MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS }]);
+  clock.t += 930;
+  e.releaseAi();
+  await tick();
+  assert.deepEqual(c.aiLatencies, [930]);
+});
+
+test('the second is measured from each request, also after a human move', async () => {
+  const e = fakeEngine();
+  const clock = fakeClock(50_000);
+  const { c } = controller(e, () => {}, clock.now);
+  await c.startGame({ mode: 'hva', difficulty: 2, firstSide: 'red', humanSide: 'red' });
+  assert.deepEqual(e.aiArgs, []);
+  clock.t = 61_000;
+  await c.humanMove({ fc: 6, fr: 6, tc: 6, tr: 5 });
+  assert.deepEqual(e.aiArgs, [{ deadline: 61_000 + MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS }]);
+});
+
+test('AI vs AI: every move gets its own deadline and latency', async () => {
+  const e = fakeEngine();
+  const clock = fakeClock(0);
+  const queue = [];
+  const { c } = controller(e, (fn) => queue.push(fn), clock.now);
+  await c.startGame({ mode: 'ava', difficulty: 2, firstSide: 'red' });
+  clock.t = 400;
+  e.releaseAi();
+  await tick();
+  clock.t = 1_000; // the next request goes out after the between-moves pause
+  queue.shift()();
+  clock.t = 1_990;
+  e.releaseAi();
+  await tick();
+  const budget = MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS;
+  assert.deepEqual(e.aiArgs, [{ deadline: budget }, { deadline: 1_000 + budget }]);
+  assert.deepEqual(c.aiLatencies, [400, 990]);
+  // A new game starts a new record.
+  await c.startGame({ mode: 'hva', firstSide: 'red', humanSide: 'red' });
+  assert.deepEqual(c.aiLatencies, []);
+});
+
+test('every level gets the same second; the node-budget test path has no clock', async () => {
+  for (const difficulty of [0, 1, 2]) {
+    const e = fakeEngine();
+    const { c } = controller(e, () => {}, fakeClock(1_000).now);
+    await c.startGame({ mode: 'hva', difficulty, firstSide: 'red', humanSide: 'blue' });
+    assert.deepEqual(e.aiArgs, [{ deadline: 1_000 + MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS }]);
+  }
+  const e = fakeEngine();
+  const { c } = controller(e, () => {}, fakeClock().now);
+  c.nodeBudget = { nodes: 20_000, seed: 7 };
+  await c.startGame({ mode: 'hva', firstSide: 'red', humanSide: 'blue' });
+  assert.deepEqual(e.calls.at(-2), ['aiMoveNodes', 20_000, 7]);
+  assert.deepEqual(e.aiArgs, [undefined]);
 });

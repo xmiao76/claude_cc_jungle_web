@@ -92,3 +92,18 @@ test('calls time out instead of hanging forever', async () => {
   const c = new EngineClient({ createWorker: f.create, timeoutMs: 20 });
   await assert.rejects(c.getState(), /timed out/);
 });
+
+test('aiMove sends the deadline the controller set', async () => {
+  const f = fakeWorkerFactory();
+  const c = new EngineClient({ createWorker: f.create });
+  const w = f.workers[0];
+  const search = c.aiMove({ deadline: 1_234_567 });
+  const sent = w.sent.at(-1);
+  assert.equal(sent.type, 'ai_move');
+  assert.deepEqual(sent.payload, { deadline: 1_234_567 });
+  w.reply(sent.id, { move: null });
+  assert.deepEqual(await search, { move: null });
+  // Without one, the engine takes its own full second.
+  c.aiMove();
+  assert.deepEqual(w.sent.at(-1).payload, { deadline: undefined });
+});

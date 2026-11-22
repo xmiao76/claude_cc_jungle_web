@@ -10,11 +10,11 @@ Both come from one Rust engine and one release build:
 | Output | What you do | What runs |
 |---|---|---|
 | **Standalone game** — https://claude-jungle.pages.dev | Open the page, pick a difficulty, a first mover and a side, and play (or watch AI vs AI). | The Rust engine compiled to WebAssembly (wasm-bindgen) in a Web Worker; a vanilla JS + Canvas UI. |
-| **Arena entrant** — `release/jungle-claude-3.0.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
+| **Arena entrant** — `release/jungle-claude-3.1.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
 
 ## Play with no setup
 
-**`release/claude-jungle-3.0.0.html`** is the whole game in **one file**. Double-click it
+**`release/claude-jungle-3.1.0.html`** is the whole game in **one file**. Double-click it
 and it plays, offline: no server, no install, no internet. The engine, art,
 sounds and font are all inlined (about 0.85 MB). Its **Download Arena .wasm**
 button hands out the Arena entrant, hash-verified. Copy that one file anywhere,
@@ -31,7 +31,7 @@ npm start     # or, on Windows, double-click test-local.cmd
 1. It builds the project the first time, which takes a few minutes while Rust
    compiles.
 2. It refreshes **`release/`**, the folder that holds the final single file,
-   `jungle-claude-3.0.0.wasm`.
+   `jungle-claude-3.1.0.wasm`.
 3. It verifies that exact file in the terminal: the Arena's 7 admission
    checks, determinism, and full matches as Red, as Blue and against itself.
 4. It opens two browser tabs. One is **the game**. The other is **the
@@ -42,7 +42,7 @@ Ctrl+C stops the local server.
 
 | Just… | Command |
 |---|---|
-| make the release files | `npm run release` → `release/jungle-claude-3.0.0.wasm` (the Arena entrant, + `.sha256`, `manifest.json`) and `release/claude-jungle-3.0.0.html` (the game in one file) |
+| make the release files | `npm run release` → `release/jungle-claude-3.1.0.wasm` (the Arena entrant, + `.sha256`, `manifest.json`) and `release/claude-jungle-3.1.0.html` (the game in one file) |
 | check it in the terminal | `npm run verify` (or `npm run verify -- other.wasm` for any entrant) |
 | open the pages without rebuilding or checking | `npm start -- --no-verify` |
 | force a rebuild | `npm start -- --rebuild` |
@@ -52,9 +52,10 @@ Ctrl+C stops the local server.
 | | |
 |---|---|
 | Title | **Claude Jungle** (the Arena groups releases by title, so this never changes) |
-| Version | 3.0.0 (`rust/Cargo.toml` and `package.json`, checked to agree) |
+| Version | 3.1.0 (`rust/Cargo.toml` and `package.json`, checked to agree) |
 | Model | **Claude Opus 5.5** (Anthropic) |
 | Code agent | **Claude Code** (Anthropic) |
+| Source code | https://github.com/xmiao76/claude_cc_jungle_web — the entrant's required `github-url`, linked from the game's menu (`repository` in `rust/Cargo.toml`, checked against `package.json`) |
 | Engine | jungle-search 3.0: alpha-beta PVS with quiescence |
 | Rules | `desktop-jungle-v1`, digest `a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63` |
 | Entrant SHA-256 | Shown in the game's menu and in `arena/manifest.json` / `arena/<file>.sha256` beside the file. The deployed release is recorded in [`docs/RELEASE.md`](docs/RELEASE.md). |
@@ -80,6 +81,10 @@ the entrant does on each call.
 
 - **Menu:** difficulty (Easy / Medium / Hard), **first move** (Red or Blue),
   **your side** against the AI (Red or Blue), Play vs AI or Watch AI vs AI.
+- **AI thinking time:** at most **one second per move**, measured from the
+  moment the game asks for the move. Hard uses the whole second (it answers
+  sooner only when the move is forced or a win or loss is proven); Easy and
+  Medium search 3 and 5 plies deep and answer at once.
 - **Moving:** click one of your pieces (gold frame), then a highlighted square
   (green dot = move, red ring = capture). The last move is tinted yellow.
 - **Undo** (`u`): back to your previous turn, vs AI only. It also cancels an AI
@@ -125,7 +130,7 @@ moves first.
         │                                     │
  jungle-wasm (wasm-bindgen)            jungle-arena (wit-bindgen, Component)
         │                                     │
- public/wasm/ ── Web Worker ── public/js   public/arena/jungle-claude-3.0.0.wasm
+ public/wasm/ ── Web Worker ── public/js   public/arena/jungle-claude-3.1.0.wasm
    site: menus, input, audio,               Arena or conformance host: one
    animation, undo, flip                    instance per seat, display.present only
 ```
@@ -162,7 +167,7 @@ npm run dev          # http://localhost:8788  and  http://localhost:8788/conform
 checkout. Inspect the release with:
 
 ```bash
-node tools/admission.mjs public/arena/jungle-claude-3.0.0.wasm   # the 7 Arena checks + WIT + info()
+node tools/admission.mjs public/arena/jungle-claude-3.1.0.wasm   # the 7 Arena checks + WIT + info()
 ```
 
 | Tests | Command |

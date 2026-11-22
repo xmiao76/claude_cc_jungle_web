@@ -50,4 +50,14 @@ if (existsSync(reports)) {
     const ai = (x) => `${x.ms} ms, depth ${x.depth}`;
     console.log(`| ${d.browser} | ${d.coldLoadMs} ms | ${d.bootMs} ms | ${ai(d.ai.easy)} | ${ai(d.ai.medium)} | ${ai(d.ai.hard)} (${(d.ai.hard.nodes / 1e6).toFixed(1)}M nodes) |`);
   }
+  const games = readdirSync(reports).filter((x) => x.startsWith('hard-game-'));
+  if (games.length) {
+    console.log('\n## A full Hard AI-vs-AI game on the clock (Playwright, local)\n');
+    console.log('| Browser | Plies | Result | Median move | Slowest move | Moves over 1 s |\n|---|---|---|---|---|---|');
+    for (const f of games) {
+      const d = JSON.parse(readFileSync(join(reports, f), 'utf8'));
+      const result = d.result?.side ? `${d.result.side} by ${d.result.reason}` : `draw, ${d.result?.reason}`;
+      console.log(`| ${d.browser} | ${d.plies} | ${result} | ${d.medianMs} ms | ${d.maxMs} ms | ${d.overOneSecond} |`);
+    }
+  }
 }

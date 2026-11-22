@@ -4,7 +4,7 @@
 // Serves ./public at /, as Cloudflare Pages does, plus -- for local testing
 // only, never deployed -- the repository's ./release folder at /release/, so
 // the conformance host can load the exact release file:
-//   http://localhost:8788/conformance/?a=/release/jungle-claude-3.0.0.wasm
+//   http://localhost:8788/conformance/?a=/release/jungle-claude-3.1.0.wasm
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';

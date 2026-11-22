@@ -97,7 +97,12 @@ export class EngineClient {
   init() { return this._call('init', {}, 180_000); }
   newGame(difficulty, firstSide) { return this._call('new_game', { difficulty, firstSide }); }
   applyMove(fc, fr, tc, tr) { return this._call('apply_move', { fc, fr, tc, tr }); }
-  aiMove(budgetMs) { return this._call('ai_move', { budgetMs }); }
+  /**
+   * Search and play a move. `deadline` is a wall-clock time (Date.now()
+   * milliseconds, shared by page and worker) by which the search must stop;
+   * without one the engine takes its full second.
+   */
+  aiMove({ deadline } = {}) { return this._call('ai_move', { deadline }); }
   aiMoveNodes(nodes, seed) { return this._call('ai_move_nodes', { nodes, seed }); }
   undo(humanSide) { return this._call('undo', { humanSide }); }
   getState() { return this._call('get_state'); }

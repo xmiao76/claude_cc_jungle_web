@@ -54,8 +54,9 @@ pub fn apply_move(fc: i32, fr: i32, tc: i32, tr: i32) -> String {
 
 /// Search and apply a move for the side to move.
 ///
-/// `budget_ms` of `None` means "use the difficulty's own budget", which is how
-/// the UI always calls it; the tests pass a small explicit one to stay quick.
+/// `budget_ms` is what is left of the move's one second, which the shell
+/// measures from its request (`public/js/engine-worker.js`); `None` means the
+/// whole second, and anything above it is capped (`MOVE_TIME_LIMIT_MS`).
 ///
 /// `u32`, not `u64`, on purpose: wasm-bindgen marshals a `u64` as a `BigInt`, so
 /// the natural `aiMove(300)` from JS would throw rather than search. Forty-nine

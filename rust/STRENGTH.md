@@ -62,6 +62,7 @@ Baseline for every row is `SearchParams::default()` at the time of the run.
 | *(replication)* new default vs `use_improving=false` | 25k nodes | 1200 | 52.6% | **+18 [+5, +31]** | — |
 | *(A/A control)* default vs default | 25k nodes | 400 | 50.0% | −0 [−23, +23] | — |
 | `Limits::exact_nodes` (v3.0, Arena only) | 3M nodes, startpos | bench ×3 | — | 2,494k vs 2,481k nps, polled vs exact: **no measurable cost** | Arena only |
+| `Limits::full_movetime` (v3.1, site Hard only) | — | — | — | inert without `movetime`, so no `--nodes` match can see it (`tests/movetime.rs` pins that); a time-management rule the brief requires, not a tuning claim | site Hard |
 
 ### v3.0: the `desktop-jungle-v1` rules, and the Arena's node ceiling
 
@@ -94,6 +95,26 @@ The Arena policy is depth-capped per level, with the same caps as the site:
 Easy 3, Medium 5, Hard unlimited. Within a level it is bounded only by nodes.
 How strong the Arena entrant is at each visitor budget (1k–500k nodes) has
 **not** been measured against other entrants yet.
+
+### v3.1: Hard thinks for exactly its second (2026-11-22)
+
+The brief now fixes the standalone game's Hard level at **one second per move**,
+measured from the shell's request with worker messaging inside it, and lets it
+answer sooner only for a forced move or a proven result. Two changes, neither a
+`SearchParams` default:
+
+- **`Limits::full_movetime`.** Iterative deepening normally declines to start an
+  iteration it predicts will not finish (1.5 × the last one). Under this flag it
+  keeps deepening until the deadline, which the search polls every 2048 nodes,
+  and takes the move from the deepest search, the interrupted iteration
+  counting once its first root move is done (the existing rule). Single-move
+  and mate exits stay. The flag is inert without a `movetime`, so every
+  `--nodes` row above and the Arena policy are unaffected; `tests/movetime.rs`
+  pins both the full spend and the inertness.
+- **The budget itself went from 2.5 s to 1 s.** That is less search per move for
+  standalone Hard: in Chromium the opening search went from depth 15 (4.2M
+  nodes) to the figures in `docs/RELEASE.md`. It is the brief's rule, so it was
+  not A/B tested; nothing about the Arena entrant changed.
 
 ### Evaluation
 
@@ -246,4 +267,4 @@ structural rather than parametric:
   everything else combined, and the only one that is a project rather than a
   patch.
 - **An opening book.** Narrow — it only affects the first dozen plies — but the
-  engine can now search a position for a minute where it gets 2.5 seconds in play.
+  engine can now search a position for a minute where it gets one second in play.

@@ -33,12 +33,20 @@ function run(label, cmd, args, cwd = ROOT) {
   console.log(`== ${label}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
 
-// The workspace version is the release version; package.json must agree.
+// The workspace version is the release version, and the workspace repository
+// is the `github-url` info() reports; package.json must agree on both.
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const cargo = readFileSync(join(ROOT, 'rust', 'Cargo.toml'), 'utf8');
-const workspaceVersion = cargo.match(/\[workspace\.package\][^[]*?version\s*=\s*"([^"]+)"/)?.[1];
+const workspacePackage = cargo.match(/\[workspace\.package\]([^[]*)/)?.[1] ?? '';
+const workspaceField = (name) => workspacePackage.match(new RegExp(String.raw`^${name}\s*=\s*"([^"]+)"`, 'm'))?.[1];
+const workspaceVersion = workspaceField('version');
 if (workspaceVersion !== pkg.version) {
   console.error(`version mismatch: rust/Cargo.toml ${workspaceVersion} vs package.json ${pkg.version}`);
+  process.exit(1);
+}
+const workspaceRepository = workspaceField('repository');
+if (!workspaceRepository || workspaceRepository !== pkg.repository?.url) {
+  console.error(`repository mismatch: rust/Cargo.toml ${workspaceRepository} vs package.json ${pkg.repository?.url}`);
   process.exit(1);
 }
 

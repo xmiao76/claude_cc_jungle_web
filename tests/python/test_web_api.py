@@ -90,6 +90,7 @@ def test_engine_info_reports_version():
     assert res["data"]["backend"] == "python"
     assert res["data"]["title"] == "Claude Jungle"
     assert res["data"]["rulesId"] == "desktop-jungle-v1"
+    assert res["data"]["githubUrl"] == "https://github.com/xmiao76/claude_cc_jungle_web"
     for key in ("gameVersion", "model", "codeAgent", "runtime", "rulesDigest"):
         assert res["data"][key]
 

@@ -98,6 +98,8 @@ mod bindings {
                 game_version: "1.0.0".into(),
                 model: "none (fixture)".into(),
                 code_agent: "Claude Code".into(),
+                // This repository: the fixture ships with it.
+                github_url: env!("CARGO_PKG_REPOSITORY").into(),
                 engine_version: String::new(),
                 runtime: "Rust, wasm32-unknown-unknown, WebAssembly Component Model".into(),
                 rules_id: "desktop-jungle-v1".into(),

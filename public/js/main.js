@@ -7,6 +7,7 @@ import { EngineClient } from './worker-client.js';
 import { AudioManager } from './audio.js';
 import { GameController } from './game-controller.js';
 import { setupArenaPanel } from './arena-download.js';
+import { setGithubLink } from './github-url.js';
 
 const $ = (id) => document.getElementById(id);
 const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
@@ -85,6 +86,7 @@ class App {
     $('id-agent').textContent = info.codeAgent;
     $('id-engine').textContent = `${info.title} ${info.gameVersion} · ${info.engineVersion}`;
     $('id-runtime').textContent = info.runtime;
+    setGithubLink($('id-github'), info.githubUrl);
   }
 
   /** The controller's hooks into the page. */

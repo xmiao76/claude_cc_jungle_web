@@ -26,12 +26,16 @@ use jungle_search::{Limits, Searcher};
 
 use crate::json;
 
-/// Per-difficulty AI time ceilings in milliseconds.
+/// The AI's thinking time per move, in milliseconds, at every level: the
+/// brief's one second (jungle_prompt.md, "AI thinking time").
 ///
-/// Easy and Medium are also depth-limited ([`Level::depth_limit`], shared with
-/// the Arena entrant): the depth decides their strength, and these are only the
-/// wall-clock ceiling on top. Hard runs on the clock.
-pub const AI_TIME_BUDGET_MS: [u64; 3] = [1000, 2000, 2500];
+/// The shell measures it from the moment it asks for the move and passes the
+/// time that is left (`ai_move(Some(ms))`), so worker messaging is inside the
+/// second; a larger value is capped here. Hard spends all of it
+/// ([`Limits::full_movetime`]) unless the move is forced or a mate is proven.
+/// Easy and Medium are depth-limited ([`Level::depth_limit`], shared with the
+/// Arena entrant), answer in milliseconds, and meet this only as a ceiling.
+pub const MOVE_TIME_LIMIT_MS: u64 = 1000;
 
 /// Transposition table per side. `TranspositionTable::new` rounds down to a power
 /// of two and then halves it, so this is 32 MiB each, 64 MiB in total.
@@ -95,6 +99,7 @@ impl Session {
             ("gameVersion", &m.game_version),
             ("model", &m.model),
             ("codeAgent", &m.code_agent),
+            ("githubUrl", &m.github_url),
             ("engineVersion", &m.engine_version),
             ("runtime", &m.runtime),
             ("rulesId", &m.rules_id),
@@ -173,16 +178,21 @@ impl Session {
         self.ok_move(mv, mover, None)
     }
 
-    /// Search and play a move for the side to move, on the clock.
+    /// Search and play a move for the side to move, on the clock: at most
+    /// `time_budget_ms` (default and cap [`MOVE_TIME_LIMIT_MS`]).
     pub fn ai_move(&mut self, time_budget_ms: Option<u64>) -> String {
         if self.winner_json().is_some() {
             return json::err("game is over");
         }
         let side = Side::from_color(self.pos.side_to_move());
-        let budget = time_budget_ms.unwrap_or(AI_TIME_BUDGET_MS[self.difficulty]);
+        let budget = time_budget_ms
+            .unwrap_or(MOVE_TIME_LIMIT_MS)
+            .min(MOVE_TIME_LIMIT_MS);
+        let level = self.level();
         let limits = Limits {
-            depth: self.level().depth_limit(),
+            depth: level.depth_limit(),
             movetime: Some(core::time::Duration::from_millis(budget)),
+            full_movetime: level == Level::Hard,
             ..Default::default()
         };
 

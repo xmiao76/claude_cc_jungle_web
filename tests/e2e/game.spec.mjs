@@ -26,6 +26,8 @@ async function clickSquare(page, col, row) {
 
 const ply = (page) => page.evaluate(() => window.__jungle.state?.plyCount ?? -1);
 
+const GITHUB_URL = 'https://github.com/xmiao76/claude_cc_jungle_web';
+
 test('loads with progress, shows identity, and enables controls', async ({ page }) => {
   await waitForMenu(page);
   await expect(page.locator('#error-overlay')).toBeHidden();
@@ -33,6 +35,10 @@ test('loads with progress, shows identity, and enables controls', async ({ page 
   await expect(page.locator('#id-agent')).toHaveText('Claude Code');
   await expect(page.locator('#id-engine')).toContainText('Claude Jungle');
   await expect(page.locator('#id-runtime')).toContainText('WebAssembly');
+  // The repository link: the same URL info() reports as github-url.
+  await expect(page.locator('#id-github')).toHaveText(GITHUB_URL);
+  await expect(page.locator('#id-github')).toHaveAttribute('href', GITHUB_URL);
+  await expect(page.locator('#id-github')).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.locator('#btn-start-hva')).toBeEnabled();
   await expect(page.locator('#loading-overlay')).toBeHidden();
   const bootMs = await page.evaluate(() => window.__jungle.bootMs);
@@ -91,7 +97,10 @@ test('playing Blue: the AI opens, the board starts flipped, clicks map through t
 
 test('undo while the AI is thinking cancels the search at once', async ({ page }) => {
   await waitForMenu(page);
-  await page.click('.diff-btn[data-d="2"]'); // Hard: a 2.5 s search
+  await page.click('.diff-btn[data-d="2"]');
+  // Hard answers within its second, too soon for the checks below: a node
+  // budget (the Arena policy path) keeps the AI thinking for many seconds.
+  await page.evaluate(() => { window.__jungle.controller.nodeBudget = { nodes: 40_000_000, seed: 1 }; });
   await page.click('#btn-start-hva');
   await clickSquare(page, 6, 6);
   await clickSquare(page, 6, 5);
@@ -122,10 +131,40 @@ test('undo while the AI is thinking cancels the search at once', async ({ page }
   await expect.poll(() => ply(page)).toBe(0);
   expect(Date.now() - t0).toBeLessThan(2_000);
   await expect(page.locator('#status-text')).toHaveText('Your turn (Red)');
-  // The cancelled search's reply never lands: still ply 0 after it would have.
-  await page.waitForTimeout(2_800);
+  // The cancelled search's reply never lands: its worker is gone.
+  await page.waitForTimeout(1_500);
   expect(await ply(page)).toBe(0);
   await expect(page.locator('#error-overlay')).toBeHidden();
+});
+
+// The same cancel on the path players get: a Hard search on the clock, with the
+// controller's one-second deadline in flight. The undo is issued in the same
+// task as the human move, so it always lands while the worker is searching.
+test('undo during a Hard search on the clock cancels it, and its reply never lands', async ({ page }) => {
+  await waitForMenu(page);
+  await page.click('.diff-btn[data-d="2"]');
+  await page.click('#btn-start-hva');
+  await page.waitForFunction(() => window.__jungle.controller.humanToMove);
+  const during = await page.evaluate(async () => {
+    const c = window.__jungle.controller;
+    await c.humanMove({ fc: 6, fr: 6, tc: 6, tr: 5 });
+    const thinking = c.aiThinking;
+    const undone = await c.undo();
+    return { thinking, undone, ply: c.state.plyCount };
+  });
+  expect(during).toEqual({ thinking: true, undone: true, ply: 0 });
+  // Well past the cancelled search's second: no reply, no move, no error.
+  await page.waitForTimeout(1_500);
+  expect(await ply(page)).toBe(0);
+  expect(await page.evaluate(() => window.__jungle.controller.aiLatencies)).toEqual([]);
+  await expect(page.locator('#status-text')).toHaveText('Your turn (Red)');
+  await expect(page.locator('#error-overlay')).toBeHidden();
+  // And the next AI move still works, inside its second.
+  await clickSquare(page, 6, 6);
+  await clickSquare(page, 6, 5);
+  await expect.poll(() => ply(page), { timeout: 5_000 }).toBe(2);
+  const [latency] = await page.evaluate(() => window.__jungle.controller.aiLatencies);
+  expect(latency).toBeLessThanOrEqual(1_000);
 });
 
 test('a scripted game against the AI ends at a verified terminal position', async ({ page }) => {
@@ -187,6 +226,9 @@ test('Download Arena .wasm saves bytes whose SHA-256 matches the manifest', asyn
   await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
   await expect(page.locator('#arena-meta')).toContainText('Claude Jungle');
   await expect(page.locator('#arena-meta')).toContainText('desktop-jungle-v1');
+  expect(manifest.metadata.githubUrl).toBe(GITHUB_URL);
+  await expect(page.locator('#arena-meta a')).toHaveAttribute('href', GITHUB_URL);
+  await expect(page.locator('#arena-meta')).toContainText(GITHUB_URL);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.click('#btn-download'),
@@ -210,8 +252,10 @@ test('records cold load and AI response time per difficulty', async ({ page }, t
     const out = {};
     for (const d of [0, 1, 2]) {
       await client.newGame(d, 'red');
+      // As the controller asks: a deadline one second (less its reply
+      // reserve) after the request.
       const t = performance.now();
-      const res = await client.aiMove();
+      const res = await client.aiMove({ deadline: Date.now() + 1000 - 100 });
       out[['easy', 'medium', 'hard'][d]] = { ms: Math.round(performance.now() - t), depth: res.search.depth, nodes: res.search.nodes };
     }
     return out;
@@ -220,5 +264,39 @@ test('records cold load and AI response time per difficulty', async ({ page }, t
   mkdirSync('reports', { recursive: true });
   writeFileSync(`reports/timings-${browserName}.json`,
     JSON.stringify({ browser: browserName, coldLoadMs, bootMs: await page.evaluate(() => window.__jungle.bootMs), ai: timings }, null, 2));
-  expect(timings.hard.ms).toBeLessThan(4_000);
+  expect(timings.hard.ms).toBeLessThanOrEqual(1_000);
+  expect(timings.hard.ms).toBeGreaterThan(800); // Hard spends its second
+});
+
+// jungle_prompt.md, milestone 2: every Hard move in a full game arrives within
+// 1 s of its request. On the real clock, as players get it (no node budget),
+// measured by the controller from the request to the reply reaching the page.
+test('every Hard move of a full AI-vs-AI game arrives within one second', async ({ page }, testInfo) => {
+  test.setTimeout(20 * 60_000);
+  await waitForMenu(page);
+  await page.click('.diff-btn[data-d="2"]');
+  await page.evaluate(() => window.__jungle.controller.configure({ avaSpeed: 'fast' }));
+  await page.click('#btn-start-ava');
+  await expect(page.locator('#gameover-overlay')).toBeVisible({ timeout: 19 * 60_000 });
+  const { latencies, state } = await page.evaluate(() => ({
+    latencies: window.__jungle.controller.aiLatencies,
+    state: window.__jungle.state,
+  }));
+  expect(state.terminal).toBe(true);
+  expect(latencies.length).toBe(state.plyCount);
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const report = {
+    browser: testInfo.project.name,
+    plies: state.plyCount,
+    result: state.winner,
+    maxMs: sorted.at(-1),
+    medianMs: sorted[Math.floor(sorted.length / 2)],
+    overOneSecond: latencies.filter((ms) => ms > 1000).length,
+    latencies,
+  };
+  mkdirSync('reports', { recursive: true });
+  writeFileSync(`reports/hard-game-${report.browser}.json`, JSON.stringify(report, null, 2));
+  expect(report.overOneSecond, `slowest ${report.maxMs} ms`).toBe(0);
+  // ...and Hard uses its second: only forced moves and proven results come early.
+  expect(report.medianMs).toBeGreaterThan(800);
 });

@@ -64,6 +64,17 @@ async function initEngine() {
   return JSON.parse(api.engineInfo());
 }
 
+/**
+ * What is left of the move's second when the request reaches this worker: the
+ * shell set the deadline when it asked (Date.now() is the same clock on both
+ * sides), so time spent queued behind a restart or a replay is already spent.
+ * No deadline: undefined, and the engine takes its full second.
+ */
+function searchBudgetMs(deadline) {
+  if (!Number.isFinite(deadline)) return undefined;
+  return Math.max(1, Math.floor(deadline - Date.now()));
+}
+
 // Bridge calls: every engine function returns the JSON envelope string.
 function callApi(type, payload) {
   switch (type) {
@@ -72,7 +83,7 @@ function callApi(type, payload) {
     case 'apply_move':
       return api.applyMove(payload.fc, payload.fr, payload.tc, payload.tr);
     case 'ai_move':
-      return api.aiMove(payload.budgetMs ?? undefined);
+      return api.aiMove(searchBudgetMs(payload.deadline));
     case 'ai_move_nodes':
       return api.aiMoveNodes(payload.nodes, payload.seed >>> 0);
     case 'undo':
