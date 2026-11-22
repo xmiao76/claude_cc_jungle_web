@@ -1,0 +1,17 @@
+[package]
+name = "jungle-render"
+description = "Software renderer for the Arena entrant: one 448x576 RGBA8 frame per call, with the game's own tiles, pieces and labels baked in"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[dependencies]
+jungle-game = { path = "../jungle-game" }
+
+# The art is decoded, resampled and rasterized at build time, so none of these
+# reach the component: it embeds finished pixels and needs no decoder.
+[build-dependencies]
+png = "0.17"
+fontdue = "0.9"

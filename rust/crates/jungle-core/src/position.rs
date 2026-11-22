@@ -80,10 +80,17 @@ impl Position {
 
     /// The starting position, Blue to move.
     pub fn startpos() -> Position {
+        Position::startpos_with(Color::Blue)
+    }
+
+    /// The starting position with `first` to move. The layout never changes;
+    /// choosing who starts changes only the side to move.
+    pub fn startpos_with(first: Color) -> Position {
         let mut p = Position::empty();
         for &(c, r, color, rank) in STARTING_POSITION.iter() {
             p.place(sq(c, r), Piece::new(color, rank));
         }
+        p.stm = first;
         p
     }
 
@@ -350,21 +357,21 @@ impl Position {
         !generate(self).is_empty()
     }
 
-    /// Terminal in the same sense as `GameState.is_terminal`: decided, drawn by
-    /// the 50-move rule, or the side to move has no move at all.
+    /// Terminal in the same sense as `GameState.is_terminal`: decided, the side
+    /// to move has no move at all, or drawn by the no-capture rule.
     pub fn is_terminal(&self) -> bool {
-        self.result().is_some() || self.is_fifty_move_draw() || !self.has_legal_moves()
+        self.result().is_some() || !self.has_legal_moves() || self.is_fifty_move_draw()
     }
 
-    /// The winner, with the same precedence as `GameState.get_winner`: an
-    /// explicit result beats the 50-move draw, which beats stalemate. Having no
-    /// legal move is a **loss** for the side to move.
+    /// The winner, with the `desktop-jungle-v1` precedence that
+    /// `GameState.get_winner` shares: den, then elimination (both in
+    /// [`Position::result`]), then immobilization, then the no-capture draw.
+    /// Having no legal move is a **loss** for the side to move, and it beats the
+    /// draw: a quiet move that leaves the opponent immobile on the hundredth
+    /// no-capture ply still wins.
     pub fn winner(&self) -> Option<Color> {
         if let Some(w) = self.result() {
             return Some(w);
-        }
-        if self.is_fifty_move_draw() {
-            return None;
         }
         if !self.has_legal_moves() {
             return Some(self.stm.flip());

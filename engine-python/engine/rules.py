@@ -16,11 +16,11 @@ def _opponent_traps(color: Color) -> set[tuple[int, int]]:
 
 
 def effective_rank(pid: int, col: int, row: int) -> int:
-    """Return the *defensive* effective rank of a piece at (col, row).
+    """Return the effective rank of a piece at (col, row).
 
-    A piece inside the *opponent's* traps has effective rank 0. This applies to
-    defence only — see :func:`can_capture_sq`, which never applies it to the
-    attacker.
+    A piece inside the *opponent's* traps has effective rank 0, both as a
+    defender and as an attacker (the ``desktop-jungle-v1`` profile) — see
+    :func:`can_capture_sq`.
     """
     color = piece_id_color(pid)
     if (col, row) in _opponent_traps(color):
@@ -32,7 +32,7 @@ def can_capture_sq(attacker_pid: int, defender_pid: int,
                    atk_sq: int, def_sq: int, board) -> bool:
     """Flat-square capture legality — the engine's hottest predicate.
 
-    The four checks below run in this order, and the order is load-bearing.
+    The five checks below run in this order, and the order is load-bearing.
 
     1. **Enemies.** No friendly fire.
     2. **The water boundary**, absolute and symmetric: a piece in the river and a
@@ -43,14 +43,18 @@ def can_capture_sq(attacker_pid: int, defender_pid: int,
     3. **A trapped defender** — one standing in the *attacker's* traps — has
        effective rank 0 and falls to any adjacent enemy, Elephant included, which
        is why this precedes the Rat/Elephant exception rather than following it.
-    4. **Rank**, with the Rat/Elephant exception: Rat takes Elephant, Elephant
+    4. **A trapped attacker** — one standing in the *defender's* traps — also has
+       effective rank 0, and the defender (untrapped, or rule 3 would have
+       fired) outranks it: it cannot capture as it leaves the trap. This
+       precedes the Rat/Elephant exception, so a trapped Rat cannot take an
+       Elephant.
+    5. **Rank**, with the Rat/Elephant exception: Rat takes Elephant, Elephant
        does not take Rat, otherwise attacker rank >= defender rank.
 
-    **The trap weakens a piece for defence only.** The attacker always fights at
-    its real rank, so a piece standing in the enemy's traps is vulnerable but not
-    disarmed. Applying the rank-0 effect to the attacker as well silently makes a
-    class of legal captures illegal near both dens — it did here until the Rust
-    engine's golden corpus disagreed on 14 positions in 10,000.
+    Rule 4 is the ``desktop-jungle-v1`` profile (``rules/`` at the repo root)
+    that the Jungle Arena referees. Until v3.0 this engine — like the upstream
+    Rust engine it is the oracle for — let a trapped attacker keep its real rank;
+    both engines changed together, and the golden corpus was regenerated.
 
     Works on plain int ranks (Animal is an IntEnum: Rat == 1, Elephant == 8)
     and flat config tables (IS_RIVER, TRAP_ZEROES).
@@ -69,10 +73,15 @@ def can_capture_sq(attacker_pid: int, defender_pid: int,
     if TRAP_ZEROES[def_sq] == (1 if defender_pid > 0 else 2):
         return True
 
+    # 4. An attacker in the defender's traps has rank 0 and takes nothing
+    #    untrapped
+    if TRAP_ZEROES[atk_sq] == (1 if atk_blue else 2):
+        return False
+
     atk_rank = attacker_pid if atk_blue else -attacker_pid
     def_rank = defender_pid if defender_pid > 0 else -defender_pid
 
-    # 4. Rank, with the Rat/Elephant exception. The attacker keeps its real rank.
+    # 5. Rank, with the Rat/Elephant exception.
     if atk_rank == 1 and def_rank == 8:
         return True
     if atk_rank == 8 and def_rank == 1:

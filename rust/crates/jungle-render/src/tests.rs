@@ -1,0 +1,276 @@
+use super::*;
+use jungle_game::adjudicate::{apply, forfeit, legal_moves};
+use jungle_game::wire::PlyMove;
+
+/// Identify the piece drawn in a display cell by template matching against
+/// every sprite, using only the sprite's opaque pixels above the caption. The
+/// last-move tint is drawn *under* the pieces, so it cannot disturb them.
+pub(crate) fn classify(frame: &[u8], cell: usize) -> Option<WirePiece> {
+    let (x, y) = cell_origin(cell);
+    let mut best: Option<(f64, WirePiece)> = None;
+    for (side_idx, side) in [Side::Red, Side::Blue].into_iter().enumerate() {
+        for rank in 1..=8u8 {
+            let sprite = PIECES[side_idx][(rank - 1) as usize];
+            let (mut diff, mut n) = (0f64, 0usize);
+            for row in 0..38 {
+                for col in 0..PIECE_PX {
+                    let i = (row * PIECE_PX + col) * 4;
+                    if sprite[i + 3] < 250 {
+                        continue;
+                    }
+                    let fx = x as usize + PIECE_INSET + col;
+                    let fy = y as usize + PIECE_INSET + row;
+                    let f = (fy * WIDTH + fx) * 4;
+                    for k in 0..3 {
+                        diff += (frame[f + k] as f64 - sprite[i + k] as f64).abs();
+                    }
+                    n += 3;
+                }
+            }
+            let score = diff / n.max(1) as f64;
+            if best.map_or(true, |(s, _)| score < s) {
+                best = Some((score, WirePiece { owner: side, rank }));
+            }
+        }
+    }
+    best.filter(|(s, _)| *s < 6.0).map(|(_, p)| p)
+}
+
+fn play(first: Side, n: usize) -> Snapshot {
+    let mut s = Snapshot::opening(first);
+    for k in 0..n {
+        let legal = legal_moves(&s.position().unwrap());
+        s = apply(&s, legal[(k * 7 + 3) % legal.len()]).unwrap();
+        if s.status.is_terminal() {
+            break;
+        }
+    }
+    s
+}
+
+fn assert_contract(frame: &[u8]) {
+    assert_eq!(frame.len(), FRAME_BYTES);
+    assert_eq!(FRAME_BYTES, 1_032_192);
+    assert!(
+        frame.chunks(4).all(|p| p[3] == 255),
+        "every pixel must be opaque"
+    );
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+        (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+#[test]
+fn frames_meet_the_contract() {
+    let mut r = Renderer::new();
+    for snap in [Snapshot::opening(Side::Red), play(Side::Blue, 9)] {
+        for flipped in [false, true] {
+            for progress in [0u16, 200, 333, 667, 1000, 4000] {
+                assert_contract(r.render(&snap, flipped, progress));
+            }
+        }
+    }
+}
+
+#[test]
+fn flip_changes_only_the_view_and_rendering_is_deterministic() {
+    let snap = play(Side::Red, 6);
+    let a = Renderer::new().render(&snap, false, 1000).to_vec();
+    let b = Renderer::new().render(&snap, false, 1000).to_vec();
+    let mut shared = Renderer::new();
+    shared.render(&snap, true, 333);
+    let c = shared.render(&snap, false, 1000).to_vec();
+    let flipped = Renderer::new().render(&snap, true, 1000).to_vec();
+    assert_eq!(a, b, "same snapshot, same bytes");
+    assert_eq!(a, c, "earlier frames must not leak into a settled frame");
+    assert_ne!(a, flipped, "the flipped frame must differ");
+}
+
+#[test]
+fn every_piece_is_where_the_snapshot_says_in_both_orientations() {
+    let mut r = Renderer::new();
+    for snap in [
+        Snapshot::opening(Side::Red),
+        play(Side::Red, 14),
+        play(Side::Blue, 21),
+    ] {
+        assert_eq!(snap.status, Phase::Playing);
+        for flipped in [false, true] {
+            let frame = r.render(&snap, flipped, 1000).to_vec();
+            for sq in 0..BOARD_CELLS {
+                assert_eq!(
+                    classify(&frame, display_cell(sq, flipped)),
+                    snap.board[sq],
+                    "square {sq}, flipped {flipped}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_move_animates_and_settles() {
+    // A capture: red rat takes the blue elephant.
+    let mut s = Snapshot::opening(Side::Red);
+    s.board = vec![None; BOARD_CELLS];
+    s.board[42] = Some(WirePiece {
+        owner: Side::Red,
+        rank: 1,
+    });
+    s.board[43] = Some(WirePiece {
+        owner: Side::Blue,
+        rank: 8,
+    });
+    s.board[6] = Some(WirePiece {
+        owner: Side::Blue,
+        rank: 3,
+    });
+    // A sparse start cannot be replayed from the opening, so this one settles
+    // immediately; that fallback is itself part of the contract.
+    let captured = apply(&s, PlyMove::new(42, 43)).unwrap();
+    let mut r = Renderer::new();
+    let settled = r.render(&captured, false, 1000).to_vec();
+    assert_eq!(r.render(&captured, false, 500).to_vec(), settled);
+
+    // A real game replays, so it animates.
+    let game = play(Side::Red, 5);
+    let settled = r.render(&game, false, 1000).to_vec();
+    let mid = r.render(&game, false, 500).to_vec();
+    let start = r.render(&game, false, 0).to_vec();
+    assert_ne!(mid, settled);
+    assert_ne!(start, mid);
+    // The mover is absent from its destination mid-flight.
+    let dst = game.last_move().unwrap().dst as usize;
+    assert_eq!(classify(&settled, dst), game.board[dst]);
+}
+
+#[test]
+fn a_jump_and_a_capture_draw_correctly() {
+    // Lion jumps 15 -> 43 across three water squares (lion-long).
+    let mut s = Snapshot::opening(Side::Red);
+    s.board = vec![None; BOARD_CELLS];
+    s.board[15] = Some(WirePiece {
+        owner: Side::Red,
+        rank: 7,
+    });
+    s.board[0] = Some(WirePiece {
+        owner: Side::Blue,
+        rank: 1,
+    });
+    let jumped = apply(&s, PlyMove::new(15, 43)).unwrap();
+    let frame = Renderer::new().render(&jumped, false, 1000).to_vec();
+    assert_eq!(
+        classify(&frame, 43),
+        Some(WirePiece {
+            owner: Side::Red,
+            rank: 7
+        })
+    );
+    assert_eq!(classify(&frame, 15), None);
+    let flipped = Renderer::new().render(&jumped, true, 1000).to_vec();
+    assert_eq!(
+        classify(&flipped, 62 - 43),
+        Some(WirePiece {
+            owner: Side::Red,
+            rank: 7
+        })
+    );
+}
+
+#[test]
+fn terminal_and_forfeit_snapshots_show_a_result() {
+    let mut s = Snapshot::opening(Side::Red);
+    s.board = vec![None; BOARD_CELLS];
+    s.board[2] = Some(WirePiece {
+        owner: Side::Red,
+        rank: 2,
+    });
+    s.board[0] = Some(WirePiece {
+        owner: Side::Blue,
+        rank: 1,
+    });
+    let won = apply(&s, PlyMove::new(2, 3)).unwrap();
+    assert_eq!(won.status, Phase::Won);
+    let playing = play(Side::Red, 4);
+    let forfeited = forfeit(&playing, Side::Blue, REASON_TIMEOUT);
+    let mut drawn = playing.clone();
+    drawn.status = Phase::Drawn;
+    drawn.reason = REASON_NO_CAPTURE.into();
+
+    let mut r = Renderer::new();
+    let p = r.render(&playing, false, 1000).to_vec();
+    for snap in [&forfeited, &drawn] {
+        let f = r.render(snap, false, 1000).to_vec();
+        assert_contract(&f);
+        assert_ne!(f, p, "{:?} must look different from play", snap.status);
+        // The banner covers the middle rows only: the back ranks still classify.
+        for sq in (0..14).chain(49..63) {
+            assert_eq!(classify(&f, sq), snap.board[sq], "square {sq}");
+        }
+    }
+    // A forfeit has no move to animate, so every progress shows the result.
+    assert_eq!(
+        r.render(&forfeited, false, 200).to_vec(),
+        r.render(&forfeited, false, 1000).to_vec()
+    );
+    assert_contract(r.render(&won, true, 1000));
+}
+
+#[test]
+fn malformed_snapshots_render_instead_of_trapping() {
+    let mut r = Renderer::new();
+    let mut s = Snapshot::opening(Side::Red);
+    s.board.truncate(10);
+    assert_contract(r.render(&s, false, 1000));
+    let mut s = Snapshot::opening(Side::Red);
+    s.board[30] = Some(WirePiece {
+        owner: Side::Blue,
+        rank: 9,
+    });
+    s.history = vec![PlyMove::new(200, 255), PlyMove::new(0, 0)];
+    s.rev = 2;
+    s.reason = "\u{0}\u{200b}weird\nreason".into();
+    s.status = Phase::Forfeited;
+    for p in [0, 500, 1000] {
+        assert_contract(r.render(&s, true, p));
+    }
+    // A last move off the board, mid-animation: must draw, not index out.
+    let mut s = Snapshot::opening(Side::Red);
+    for bad in [
+        PlyMove::new(200, 3),
+        PlyMove::new(42, 63),
+        PlyMove::new(255, 255),
+    ] {
+        s.history = vec![bad];
+        s.rev = 1;
+        for p in [0, 333, 999, 1000] {
+            assert_contract(r.render(&s, false, p));
+        }
+    }
+}
+
+#[test]
+fn golden_frames() {
+    // Pin the exact pixels of a few frames, so an accidental change to the art
+    // pipeline or the drawing order is caught. If a change is deliberate,
+    // update the hashes (and look at the frames first).
+    let mut r = Renderer::new();
+    let opening = fnv1a(r.render(&Snapshot::opening(Side::Red), false, 1000));
+    let flipped = fnv1a(r.render(&Snapshot::opening(Side::Red), true, 1000));
+    let game = play(Side::Red, 5);
+    let mid = fnv1a(r.render(&game, false, 500));
+    let golden = [opening, flipped, mid];
+    let expected: [u64; 3] = GOLDEN;
+    assert_eq!(golden, expected, "golden frames moved: {golden:#018x?}");
+}
+
+// Opening, opening flipped, and a mid-animation frame of a five-ply game. Looked
+// at before pinning (v3.0.0).
+const GOLDEN: [u64; 3] = [
+    0x0a43_bac5_7ba4_6e7b,
+    0x555c_09fe_5d37_5bb7,
+    0xf5d4_3507_9814_0591,
+];

@@ -36,9 +36,10 @@ pub fn engine_info() -> String {
     SESSION.with(|s| s.borrow().engine_info())
 }
 
+/// `first_side` is `"red"` or `"blue"`: who moves first, nothing else.
 #[wasm_bindgen(js_name = newGame)]
-pub fn new_game(difficulty: i32) -> String {
-    SESSION.with(|s| s.borrow_mut().new_game(difficulty))
+pub fn new_game(difficulty: i32, first_side: &str) -> String {
+    SESSION.with(|s| s.borrow_mut().new_game(difficulty, first_side))
 }
 
 #[wasm_bindgen(js_name = getState)]
@@ -64,9 +65,17 @@ pub fn ai_move(budget_ms: Option<u32>) -> String {
     SESSION.with(|s| s.borrow_mut().ai_move(budget_ms.map(u64::from)))
 }
 
+/// Play the move the Arena entrant would: node-budgeted and seeded, so
+/// deterministic. Test and parity support; the UI plays on the clock.
+#[wasm_bindgen(js_name = aiMoveNodes)]
+pub fn ai_move_nodes(node_budget: u32, seed: u32) -> String {
+    SESSION.with(|s| s.borrow_mut().ai_move_nodes(node_budget, seed))
+}
+
+/// `human_side` is `"red"` or `"blue"`.
 #[wasm_bindgen(js_name = undoForHuman)]
-pub fn undo_for_human(human_color: i32) -> String {
-    SESSION.with(|s| s.borrow_mut().undo_for_human(human_color))
+pub fn undo_for_human(human_side: &str) -> String {
+    SESSION.with(|s| s.borrow_mut().undo_for_human(human_side))
 }
 
 #[wasm_bindgen(js_name = replayMoves)]

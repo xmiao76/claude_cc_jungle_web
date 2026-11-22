@@ -1,0 +1,64 @@
+{
+  "file": "jungle-claude-3.0.0.wasm",
+  "size": 385358,
+  "sha256": "9a39ae65e2c5649dece14e7186dc62d720d858fafff92dfff833cce83496ab89",
+  "metadata": {
+    "title": "Claude Jungle",
+    "gameVersion": "3.0.0",
+    "model": "Claude Opus 5.5",
+    "codeAgent": "Claude Code",
+    "engineVersion": "jungle-search 3.0: alpha-beta PVS with quiescence",
+    "runtime": "Rust 1.94.1, wasm32-unknown-unknown, WebAssembly Component Model",
+    "rulesId": "desktop-jungle-v1",
+    "rulesDigest": "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63"
+  },
+  "world": "package root:component;\n\nworld root {\n  import jungle:arena/display@1.0.0;\n\n  export jungle:arena/game@1.0.0;\n}",
+  "admission": [
+    {
+      "n": 1,
+      "name": "size",
+      "ok": true,
+      "detail": "385358 bytes"
+    },
+    {
+      "n": 2,
+      "name": "header",
+      "ok": true,
+      "detail": "component preamble"
+    },
+    {
+      "n": 3,
+      "name": "identity",
+      "ok": true,
+      "detail": "9a39ae65e2c5649dece14e7186dc62d720d858fafff92dfff833cce83496ab89"
+    },
+    {
+      "n": 4,
+      "name": "contract",
+      "ok": true,
+      "detail": "imports display, exports game, types equal"
+    },
+    {
+      "n": 5,
+      "name": "transpilation",
+      "ok": true,
+      "detail": "115 ms"
+    },
+    {
+      "n": 6,
+      "name": "metadata",
+      "ok": true,
+      "detail": "Claude Jungle 3.0.0"
+    },
+    {
+      "n": 7,
+      "name": "smoke test",
+      "ok": true,
+      "detail": "27 ms, 448x576, 1032192 bytes"
+    }
+  ],
+  "arena": {
+    "upload": "https://jungle-leaderboard.pages.dev/arena/upload/",
+    "play": "https://jungle-leaderboard.pages.dev/arena/"
+  }
+}

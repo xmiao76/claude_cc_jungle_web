@@ -9,7 +9,10 @@ license.workspace = true
 [dependencies]
 jungle-core = { path = "../jungle-core" }
 jungle-eval = { path = "../jungle-eval" }
-jungle-search = { path = "../jungle-search" }
+# The browser has a clock and this build reaches it through js-sys; the Arena
+# component (jungle-arena) deliberately does not.
+jungle-search = { path = "../jungle-search", features = ["js-clock"] }
+jungle-game = { path = "../jungle-game" }
 
 # wasm-bindgen compiles on native too, where its attributes are inert. Keeping it
 # unconditional is what lets `cargo test -p jungle-wasm` exercise the whole bridge

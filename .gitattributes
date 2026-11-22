@@ -1,2 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Byte-exact files. The rules profile is hashed (its SHA-256 is the Arena's
+# `rules-digest`), so a CRLF checkout on Windows would silently change the digest.
+rules/*.json -text
+# The contract is compiled into the component; keep it LF everywhere.
+*.wit text eol=lf
+# Shared conformance fixtures are read by Rust, Python and JS alike.
+tests/fixtures/*.json text eol=lf

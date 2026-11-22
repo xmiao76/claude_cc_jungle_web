@@ -1,36 +1,37 @@
-//! The single game session behind the browser bridge.
+//! The single game session behind the site's browser bridge.
 //!
-//! A port of `engine-python/web_api.py`, shape for shape. The UI, the coordinate
-//! helpers and the Playwright suite are all written against that protocol, so
-//! reproducing it exactly is what lets the engine underneath be replaced without
-//! touching any of them — and what makes the swap checkable, since the same
-//! assertions can be run against either backend.
+//! Protocol v3 (the `desktop-jungle-v1` vocabulary). `engine-python/web_api.py`
+//! implements the same shapes, and both are asserted -- here by
+//! `tests/bridge.rs`, there by `tests/python/test_web_api.py`. Change both, or
+//! neither.
+//!
+//! * Sides are `"red"` (the bottom player, den 59, moves first by default) and
+//!   `"blue"` (the top player, den 3). Piece ids are signed: `+rank` red,
+//!   `-rank` blue, `0` empty; `board[row][col]` with row 0 at the top.
+//! * Results are `{side, reason}` with the brief's reasons: `den`,
+//!   `elimination`, `immobilization`, `no-capture` (a draw, `side: null`).
+//! * `moves` is the history in the Arena's pair notation, `[[src, dst], ...]`
+//!   with `square = row * 7 + col`.
 //!
 //! Deliberately host-agnostic: no `wasm_bindgen`, no JS types, everything in and
-//! out as `String`. That is not tidiness, it is testability — `cargo test` then
-//! covers the whole protocol on the host, where a browser harness would only ever
-//! be run by hand.
+//! out as `String`, so `cargo test` covers the whole protocol on the host.
 
 use jungle_core::movegen::generate;
 use jungle_core::position::Position;
-use jungle_core::types::{col_of, row_of, sq, Color, Move, Piece, COLS, ROWS};
+use jungle_core::types::{col_of, row_of, sq, Move, Piece, COLS, ROWS};
+use jungle_game::metadata::{metadata, Runtime};
+use jungle_game::wire::{board_of, PlyMove, Snapshot};
+use jungle_game::{legal_moves, outcome, Level, Phase, Policy, Side};
 use jungle_search::{Limits, Searcher};
 
 use crate::json;
 
-/// Per-difficulty AI budgets in milliseconds.
+/// Per-difficulty AI time ceilings in milliseconds.
 ///
-/// Easy and Medium are depth-limited — the desktop engine measured the Python
-/// and Rust searches statistically indistinguishable at equal depth, so reusing
-/// the old depths reproduces the old difficulty exactly rather than approximately
-/// at whatever node budget happened to match. These milliseconds are the
-/// wall-clock *ceiling* on top of that depth, and unlike the Python bridge (where
-/// Easy and Medium set a time limit of 999,999 seconds and were bounded by
-/// nothing at all) they are now real.
+/// Easy and Medium are also depth-limited ([`Level::depth_limit`], shared with
+/// the Arena entrant): the depth decides their strength, and these are only the
+/// wall-clock ceiling on top. Hard runs on the clock.
 pub const AI_TIME_BUDGET_MS: [u64; 3] = [1000, 2000, 2500];
-
-/// Fixed search depths for Easy and Medium. Hard runs on the clock.
-pub const DEPTH_LIMIT: [Option<i32>; 3] = [Some(3), Some(5), None];
 
 /// Transposition table per side. `TranspositionTable::new` rounds down to a power
 /// of two and then halves it, so this is 32 MiB each, 64 MiB in total.
@@ -40,26 +41,9 @@ const ANIMAL_NAMES: [&str; 9] = [
     "", "Rat", "Cat", "Dog", "Wolf", "Leopard", "Tiger", "Lion", "Elephant",
 ];
 
-const WIN_REASON_DEN: &str = "den";
-const WIN_REASON_ELIMINATION: &str = "elimination";
-const WIN_REASON_STALEMATE: &str = "stalemate";
-const DRAW_REASON_FIFTY: &str = "fifty_move";
-
-/// The engine version reported to the UI. Bump on an engine change that ships.
-///
-/// 2.0 — the Rust/wasm port replacing the Python engine.
-/// 2.1 — `use_improving` (+26 Elo) and `use_tt_eval` (+4.6% nps). See
-///       `rust/STRENGTH.md` for what was measured and rejected alongside them.
-pub const ENGINE_VERSION: &str = "2.1";
-
-/// What the Rust `Move` deliberately does not carry.
-///
-/// `Move` is a packed from/to pair with no captured field, because the Python
-/// engine's equivalent carried one and `make_move` trusted it unvalidated, so a
-/// stale field silently corrupted the hash. The bridge still has to report
-/// captures and render a history line, so it records them here instead — a
-/// journal beside the position, exactly as the Python session's `history` and
-/// `mover_history` were.
+/// What the Rust `Move` deliberately does not carry: the bridge reports
+/// captures and renders a history line, so it journals them beside the
+/// position.
 #[derive(Clone, Copy)]
 struct MoveRecord {
     mv: Move,
@@ -71,11 +55,13 @@ struct MoveRecord {
 
 pub struct Session {
     pos: Position,
+    first_side: Side,
     difficulty: usize,
-    /// One searcher per colour, long-lived. They must outlive a single move: the
-    /// transposition table and the history heuristics are worth carrying across
-    /// the moves of one game, and rebuilding them per move throws that away.
+    /// One searcher per side, long-lived: the table and history heuristics are
+    /// worth carrying across the moves of one game.
     searchers: [Searcher; 2],
+    /// The Arena policy, for the node-budget path only. Allocated on first use.
+    policy: Option<Policy>,
     history: Vec<MoveRecord>,
 }
 
@@ -89,29 +75,58 @@ impl Session {
     pub fn new() -> Session {
         Session {
             pos: Position::startpos(),
+            first_side: Side::Red,
             difficulty: 1,
             searchers: [Searcher::new(TT_MEGABYTES), Searcher::new(TT_MEGABYTES)],
+            policy: None,
             history: Vec::new(),
         }
     }
 
-    // -- the seven bridge entry points ---------------------------------
+    // -- the bridge entry points ---------------------------------------
 
+    /// Identity and versions. The same strings the Arena entrant's `info()`
+    /// reports, except `runtime`, which says where this build runs.
     pub fn engine_info(&self) -> String {
-        let mut data = String::from("{\"engineVersion\":");
-        json::push_string(&mut data, ENGINE_VERSION);
-        data.push_str(",\"backend\":");
-        json::push_string(&mut data, "rust-wasm");
+        let m = metadata(Runtime::Site);
+        let mut data = String::from("{");
+        for (i, (key, value)) in [
+            ("title", m.title.as_str()),
+            ("gameVersion", &m.game_version),
+            ("model", &m.model),
+            ("codeAgent", &m.code_agent),
+            ("engineVersion", &m.engine_version),
+            ("runtime", &m.runtime),
+            ("rulesId", &m.rules_id),
+            ("rulesDigest", &m.rules_digest),
+            ("backend", "rust-wasm"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if i > 0 {
+                data.push(',');
+            }
+            json::push_string(&mut data, key);
+            data.push(':');
+            json::push_string(&mut data, value);
+        }
         data.push('}');
         json::ok(&data)
     }
 
-    pub fn new_game(&mut self, difficulty: i32) -> String {
+    /// A new game: `difficulty` 0-2, `first_side` `"red"` or `"blue"`.
+    /// Choosing who moves first changes only who moves first.
+    pub fn new_game(&mut self, difficulty: i32, first_side: &str) -> String {
         if !(0..=2).contains(&difficulty) {
             return json::err(&format!("invalid difficulty: {difficulty}"));
         }
+        let Some(first) = Side::parse(first_side) else {
+            return json::err(&format!("invalid first side: {first_side}"));
+        };
         self.difficulty = difficulty as usize;
-        self.pos = Position::startpos();
+        self.first_side = first;
+        self.pos = Position::startpos_with(first.color());
         self.history.clear();
         // A new game is an unrelated position: what the tables learned about the
         // last one is worth nothing here and its deep entries would hold slots.
@@ -125,17 +140,24 @@ impl Session {
         self.ok_state()
     }
 
-    /// Install a hand-built position from its 63-character board string.
+    /// Install a hand-built position from its 63-character board string, with
+    /// `to_play` `"red"` or `"blue"`.
     ///
     /// Test and harness support, and deliberately **not** exported through
-    /// `wasm_bindgen`: the browser's copy of the protocol is exactly the seven
-    /// functions the UI calls, and a "put any position on the board" entry point
-    /// in a shipped game is a liability, not a feature.
-    pub fn set_position(&mut self, board: &str, stm: i32, halfmove: u16) -> Result<(), String> {
+    /// `wasm_bindgen`: a "put any position on the board" entry point in a
+    /// shipped game is a liability, not a feature.
+    pub fn set_position(
+        &mut self,
+        board: &str,
+        to_play: &str,
+        halfmove: u16,
+    ) -> Result<(), String> {
+        let side = Side::parse(to_play).ok_or_else(|| format!("bad side {to_play}"))?;
         let mut pos = Position::from_board_string(board)?;
-        pos.set_side_to_move(Color::from_index(stm.clamp(0, 1) as usize));
+        pos.set_side_to_move(side.color());
         pos.set_halfmove_clock(halfmove);
         self.pos = pos;
+        self.first_side = side;
         self.history.clear();
         Ok(())
     }
@@ -148,40 +170,40 @@ impl Session {
             return json::err(&format!("illegal move: ({fc},{fr}) -> ({tc},{tr})"));
         };
         let mover = self.make_recorded(mv);
-        self.ok_move(mv, mover)
+        self.ok_move(mv, mover, None)
     }
 
+    /// Search and play a move for the side to move, on the clock.
     pub fn ai_move(&mut self, time_budget_ms: Option<u64>) -> String {
         if self.winner_json().is_some() {
             return json::err("game is over");
         }
-        let side = self.pos.side_to_move();
+        let side = Side::from_color(self.pos.side_to_move());
         let budget = time_budget_ms.unwrap_or(AI_TIME_BUDGET_MS[self.difficulty]);
         let limits = Limits {
-            depth: DEPTH_LIMIT[self.difficulty],
-            nodes: None,
+            depth: self.level().depth_limit(),
             movetime: Some(core::time::Duration::from_millis(budget)),
+            ..Default::default()
         };
 
         // Search a copy. `think` needs `&mut Position` and the searcher needs
         // `&mut self`; both live in this struct, and the clone is a hundred bytes.
         let mut scratch = self.pos.clone();
-        let result = self.searchers[side.index()].think(&mut scratch, &limits);
+        let index = match side {
+            Side::Red => 0,
+            Side::Blue => 1,
+        };
+        let result = self.searchers[index].think(&mut scratch, &limits);
 
         let Some(mv) = result.best_move else {
             return json::err("AI found no legal move");
         };
-        // The searcher is verified, but a move that is not in the current legal
-        // list would corrupt the position rather than merely lose the game, so it
-        // is checked at the boundary the same way the desktop controller does.
+        // A move outside the legal list would corrupt the position rather than
+        // merely lose the game, so it is checked at the boundary.
         if !self.legal_moves().contains(&mv) {
             return json::err("AI returned an illegal move");
         }
         let mover = self.make_recorded(mv);
-
-        // Search telemetry, additive to the reply the Python bridge sent. It is
-        // what lets a benchmark read the depth the browser actually reaches
-        // rather than the depth a comment claims, and it costs one small object.
         let search = format!(
             "{{\"depth\":{},\"seldepth\":{},\"nodes\":{},\"timeMs\":{},\"score\":{},\"mate\":{}}}",
             result.depth,
@@ -194,17 +216,50 @@ impl Session {
                 None => "null".to_string(),
             },
         );
-        self.ok_move_with(mv, mover, Some(&search))
+        self.ok_move(mv, mover, Some(&search))
     }
 
-    pub fn undo_for_human(&mut self, human_color: i32) -> String {
+    /// Play the move the **Arena entrant** would choose: `jungle_game::Policy`
+    /// on this game's snapshot, the referee-sorted legal list, a node budget
+    /// and a seed. Deterministic and clock-free, so the end-to-end suite gets
+    /// reproducible games and the cross-build tests can compare this build's
+    /// decisions with the component's. Not used by the UI.
+    pub fn ai_move_nodes(&mut self, node_budget: u32, seed: u32) -> String {
+        if self.winner_json().is_some() {
+            return json::err("game is over");
+        }
+        let snap = self.snapshot();
+        let legal = legal_moves(&self.pos);
+        let level = self.level();
+        let decision = self.policy.get_or_insert_with(Policy::new).decide(
+            &snap,
+            &legal,
+            node_budget,
+            level,
+            seed,
+        );
+        let Some(choice) = legal.get(decision.index as usize) else {
+            return json::err("AI returned an index outside the legal list");
+        };
+        let mv = choice.to_engine();
+        let mover = self.make_recorded(mv);
+        let search = format!(
+            "{{\"index\":{},\"depth\":{},\"nodes\":{},\"searched\":{}}}",
+            decision.index, decision.depth, decision.nodes, decision.searched
+        );
+        self.ok_move(mv, mover, Some(&search))
+    }
+
+    /// Take back moves until it is `human_side`'s turn again: the AI's reply
+    /// and the human's move, or one ply when rolling back from a finished game.
+    pub fn undo_for_human(&mut self, human_side: &str) -> String {
         if self.history.is_empty() {
             return json::err("nothing to undo");
         }
-        if !(0..=1).contains(&human_color) {
-            return json::err(&format!("invalid color: {human_color}"));
-        }
-        let human = Color::from_index(human_color as usize);
+        let Some(human) = Side::parse(human_side) else {
+            return json::err(&format!("invalid side: {human_side}"));
+        };
+        let human = human.color();
 
         if self.pos.side_to_move() == human && self.history.len() >= 2 {
             self.unmake_recorded();
@@ -218,6 +273,9 @@ impl Session {
         self.ok_state()
     }
 
+    /// Apply `[[fc, fr, tc, tr], ...]` from the current position. Used to
+    /// restore a game into a fresh worker (undo while the AI is thinking) and
+    /// by the tests.
     pub fn replay_moves(&mut self, moves_json: &str) -> String {
         let moves = match json::parse_move_array(moves_json) {
             Ok(m) => m,
@@ -244,6 +302,30 @@ impl Session {
     }
 
     // -- position plumbing ---------------------------------------------
+
+    fn level(&self) -> Level {
+        Level::from_index(self.difficulty as u32).unwrap_or(Level::Medium)
+    }
+
+    /// This game as an Arena snapshot.
+    pub fn snapshot(&self) -> Snapshot {
+        let result = outcome(&self.pos);
+        Snapshot {
+            rev: self.history.len() as u32,
+            board: board_of(&self.pos),
+            first_side: self.first_side,
+            to_play: Side::from_color(self.pos.side_to_move()),
+            history: self
+                .history
+                .iter()
+                .map(|r| PlyMove::from_engine(r.mv))
+                .collect(),
+            no_capture_plies: self.pos.halfmove_clock() as u32,
+            status: result.status,
+            winner: result.winner,
+            reason: result.reason.to_string(),
+        }
+    }
 
     fn legal_moves(&self) -> Vec<Move> {
         generate(&self.pos).as_slice().to_vec()
@@ -287,12 +369,8 @@ impl Session {
         json::ok(&data)
     }
 
-    fn ok_move(&self, mv: Move, mover: i32) -> String {
-        self.ok_move_with(mv, mover, None)
-    }
-
-    /// The `apply_move` / `ai_move` reply. `search` is present only for `ai_move`.
-    fn ok_move_with(&self, mv: Move, mover: i32, search: Option<&str>) -> String {
+    /// The `apply_move` / `ai_move` reply. `search` is present only for the AI.
+    fn ok_move(&self, mv: Move, mover: i32, search: Option<&str>) -> String {
         let captured = self.history.last().map_or(0, |r| r.captured);
         let mut data = String::from("{\"move\":");
         push_move(&mut data, mv, captured);
@@ -307,37 +385,22 @@ impl Session {
         json::ok(&data)
     }
 
-    /// `None` while the game continues; otherwise the `winner` object's body.
-    ///
-    /// Checked in the same order as the Python bridge: a decided position first,
-    /// then the fifty-move draw, then stalemate — which in Jungle is a loss for
-    /// the side with nothing to play, not a draw.
+    /// `None` while the game continues; otherwise the `winner` object's body,
+    /// in the `desktop-jungle-v1` order: den, elimination, immobilization,
+    /// then the no-capture draw.
     fn winner_json(&self) -> Option<String> {
-        if let Some(winner) = self.pos.result() {
-            let loser = winner.flip();
-            let reason = if self.pos.alive_count(loser) == 0 {
-                WIN_REASON_ELIMINATION
-            } else {
-                WIN_REASON_DEN
-            };
-            return Some(format!(
-                "{{\"color\":{},\"reason\":\"{reason}\"}}",
-                winner.index()
-            ));
+        let o = outcome(&self.pos);
+        if o.status == Phase::Playing {
+            return None;
         }
-        if self.pos.is_fifty_move_draw() {
-            return Some(format!(
-                "{{\"color\":null,\"reason\":\"{DRAW_REASON_FIFTY}\"}}"
-            ));
-        }
-        if !self.pos.has_legal_moves() {
-            let winner = self.pos.side_to_move().flip();
-            return Some(format!(
-                "{{\"color\":{},\"reason\":\"{WIN_REASON_STALEMATE}\"}}",
-                winner.index()
-            ));
-        }
-        None
+        Some(match o.winner {
+            Some(side) => format!(
+                "{{\"side\":\"{}\",\"reason\":\"{}\"}}",
+                side.name(),
+                o.reason
+            ),
+            None => format!("{{\"side\":null,\"reason\":\"{}\"}}", o.reason),
+        })
     }
 
     fn push_state(&self, out: &mut String) {
@@ -359,8 +422,16 @@ impl Session {
         }
         out.push(']');
 
-        let _ = write_i32(out, ",\"turn\":", self.pos.side_to_move().index() as i32);
+        out.push_str(",\"turn\":");
+        json::push_string(out, Side::from_color(self.pos.side_to_move()).name());
+        out.push_str(",\"firstSide\":");
+        json::push_string(out, self.first_side.name());
         let _ = write_i32(out, ",\"plyCount\":", self.history.len() as i32);
+        let _ = write_i32(
+            out,
+            ",\"noCapturePlies\":",
+            self.pos.halfmove_clock() as i32,
+        );
 
         // An over game offers no moves: the UI reads an empty list as "nothing to
         // click", which is what keeps a finished board inert.
@@ -384,6 +455,17 @@ impl Session {
         }
         out.push(']');
 
+        out.push_str(",\"moves\":[");
+        for (i, rec) in self.history.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let _ = write_i32(out, "[", rec.mv.from() as i32);
+            let _ = write_i32(out, ",", rec.mv.to() as i32);
+            out.push(']');
+        }
+        out.push(']');
+
         out.push_str(",\"lastMove\":");
         match self.history.last() {
             Some(rec) => push_move(out, rec.mv, rec.captured),
@@ -399,21 +481,17 @@ impl Session {
         out.push_str(if winner.is_some() { "true" } else { "false" });
 
         // Animals each side has *lost*, in capture order, for the side panel.
-        out.push_str(",\"captured\":{\"blue\":[");
-        self.push_losses(out, Color::Blue);
-        out.push_str("],\"black\":[");
-        self.push_losses(out, Color::Black);
+        out.push_str(",\"captured\":{\"red\":[");
+        self.push_losses(out, true);
+        out.push_str("],\"blue\":[");
+        self.push_losses(out, false);
         out.push_str("]}}");
     }
 
-    fn push_losses(&self, out: &mut String, side: Color) {
+    fn push_losses(&self, out: &mut String, red: bool) {
         let mut first = true;
         for rec in &self.history {
-            if rec.captured == 0 {
-                continue;
-            }
-            let victim_is_blue = rec.captured > 0;
-            if victim_is_blue != (side == Color::Blue) {
+            if rec.captured == 0 || (rec.captured > 0) != red {
                 continue;
             }
             if !first {
@@ -431,16 +509,15 @@ fn in_bounds(c: i32, r: i32) -> bool {
     (0..COLS as i32).contains(&c) && (0..ROWS as i32).contains(&r)
 }
 
-/// The protocol's piece encoding: `+rank` Blue, `-rank` Black, 0 empty.
+/// The protocol's piece encoding: `+rank` red, `-rank` blue, 0 empty.
 fn signed_pid(piece: Option<Piece>) -> i32 {
     match piece {
         None => 0,
         Some(p) => {
             let rank = p.rank() as i32;
-            if p.color() == Color::Blue {
-                rank
-            } else {
-                -rank
+            match Side::from_color(p.color()) {
+                Side::Red => rank,
+                Side::Blue => -rank,
             }
         }
     }
@@ -464,13 +541,13 @@ fn push_move(out: &mut String, mv: Move, captured: i32) {
     );
 }
 
-/// `"12. B Lion A1->A2 xDog"`, the history-panel format.
+/// `"12. R Lion A1->A2 xDog"`, the history-panel format (R red, B blue).
 fn format_move(rec: &MoveRecord, number: usize) -> String {
-    let color_tag = if rec.mover > 0 { 'B' } else { 'K' };
+    let side_tag = if rec.mover > 0 { 'R' } else { 'B' };
     let animal = ANIMAL_NAMES[rec.mover.unsigned_abs() as usize];
     let src = square_name(rec.mv.from());
     let dst = square_name(rec.mv.to());
-    let mut s = format!("{number}. {color_tag} {animal} {src}->{dst}");
+    let mut s = format!("{number}. {side_tag} {animal} {src}->{dst}");
     if rec.captured != 0 {
         s.push_str(" x");
         s.push_str(ANIMAL_NAMES[rec.captured.unsigned_abs() as usize]);

@@ -5,38 +5,47 @@ on:
     branches: [main]
   pull_request:
 
+# Toolchains are pinned: rust/rust-toolchain.toml (Rust 1.94.1 + wasm32),
+# wasm-pack below, and exact npm versions in package.json (jco-transpile 0.24.0,
+# the Arena's own transpiler).
+
 jobs:
-  # The engine that ships. Its own tests, plus the two halves of the
-  # differential oracle it shares with the Python engine: frozen perft counts
-  # and the 10,000-position golden corpora.
+  # The engine that ships, in both builds. Its own tests, plus the two halves of
+  # the differential oracle it shares with the Python engine: frozen perft
+  # counts and the 10,000-position golden corpora.
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-          targets: wasm32-unknown-unknown
+      - name: Toolchain (from rust/rust-toolchain.toml)
+        run: rustup show
+        working-directory: rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      # Only the crate this repository authored. The vendored crates are not
+      # Only the crates this repository authored. The vendored crates are not
       # rustfmt-clean upstream, and reformatting them would churn every future
       # sync for no benefit — see rust/VENDORED.md.
-      - name: Format (jungle-wasm)
-        run: cargo fmt -p jungle-wasm --check
+      - name: Format (crates authored here)
+        run: cargo fmt -p jungle-wasm -p jungle-game -p jungle-render -p jungle-arena -p jungle-fixture --check
         working-directory: rust
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
         working-directory: rust
+      - name: Clippy (the component, as it ships)
+        run: cargo clippy -p jungle-arena -p jungle-fixture --target wasm32-unknown-unknown -- -D warnings
+        working-directory: rust
       - name: Tests
         run: cargo test --release
         working-directory: rust
-      # The engine compiles for the browser. Proving this in CI matters more than
-      # it looks: `std::time::Instant` builds for wasm32 and panics at runtime, so
-      # a regression here is invisible on the host.
-      - name: Build for wasm32
+      # `std::time::Instant` builds for wasm32 and panics at runtime, so a clock
+      # regression is invisible on the host; and the component must build with
+      # no js-sys at all. Build each package alone, so features cannot unify.
+      - name: Build for wasm32 (site engine)
         run: cargo build --release -p jungle-wasm --target wasm32-unknown-unknown
+        working-directory: rust
+      - name: Build for wasm32 (Arena component, clockless)
+        run: cargo build --profile arena -p jungle-arena --target wasm32-unknown-unknown
         working-directory: rust
 
   # The oracle. Not shipped, but it is what proves the Rust rules are right.
@@ -47,36 +56,59 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Python engine, bridge and golden-corpus tests
+      - name: Python engine, bridge, conformance cases and golden-corpus tests
         run: |
           pip install pytest
           python -m pytest
 
-  # The browser. E2E was previously left out of CI because it needed a ~10 MB
-  # Pyodide download from a CDN; the engine is now same-origin and under 100 KB,
-  # and the whole suite runs in seconds.
+  # Both release outputs, built and tested the way they ship.
   web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - name: Toolchain (from rust/rust-toolchain.toml)
+        run: rustup show
+        working-directory: rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
       - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.15.0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: npm ci
-      - name: Build the wasm engine
-        run: npm run build:wasm
-      - name: JS unit tests
+      - name: Build everything (site engine, Arena entrant, fixture, host, CLI)
+        run: npm run build
+      - name: Assemble release/ (the entrant + the one-file game)
+        run: npm run release -- --no-build
+      - name: Verify the release file (admission, determinism, full matches)
+        run: npm run verify
+      - name: JS unit tests (referee vs golden corpus, controller, client, coords)
         run: npm run test:js
       - name: Engine smoke test
         run: npm run test:wasm
-      - name: Install browser
-        run: npx playwright install --with-deps chromium
-      - name: End-to-end tests
+      - name: Arena entrant (determinism, isolation, full matches, parity)
+        run: npm run test:arena
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: End-to-end tests (Chromium, Firefox, WebKit)
         run: npm run test:e2e
+        env:
+          JUNGLE_EDGE: "0"
+      # The release of record: this job's bytes, with their hash and manifest.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claude-jungle-release
+          path: |
+            release/
+            public/arena/types/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            test-results/
+            reports/
+          if-no-files-found: ignore

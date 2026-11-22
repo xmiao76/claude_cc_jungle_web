@@ -6,6 +6,14 @@ to hold PyProxy objects — only plain strings cross the boundary.
 
 The module owns a single game session (one worker == one game at a time),
 mirroring the desktop Controller's wiring of GameState + two AIPlayers.
+
+Protocol v3, in the ``desktop-jungle-v1`` vocabulary, shape for shape with the
+shipped Rust bridge (``rust/crates/jungle-wasm/src/session.rs``): sides are
+``"red"`` (this engine's ``Color.BLUE``, the bottom player) and ``"blue"``
+(``Color.BLACK``, the top player); piece ids are ``+rank`` red, ``-rank`` blue;
+results are ``{"side", "reason"}`` with the reasons ``den``, ``elimination``,
+``immobilization`` and ``no-capture``. The Rust bridge adds one call this one
+does not have, ``aiMoveNodes`` (the Arena entrant's node-budget policy).
 """
 
 from __future__ import annotations
@@ -30,8 +38,12 @@ AI_TIME_BUDGET_MS = {0: 1000, 1: 2000, 2: 2500}
 
 _WIN_REASON_DEN = "den"
 _WIN_REASON_ELIMINATION = "elimination"
-_WIN_REASON_STALEMATE = "stalemate"
-_DRAW_REASON_FIFTY = "fifty_move"
+_WIN_REASON_IMMOBILIZATION = "immobilization"
+_DRAW_REASON_NO_CAPTURE = "no-capture"
+
+# Wire side names for this engine's colours.
+_SIDE = {Color.BLUE: "red", Color.BLACK: "blue"}
+_COLOR = {"red": Color.BLUE, "blue": Color.BLACK}
 
 
 class _Session:
@@ -41,11 +53,15 @@ class _Session:
         self.gs = GameState()
         self.gs.new_game()
         self.difficulty = 1
+        self.first_side = "red"
         self.ai_players: dict[Color, AIPlayer] = {}
 
-    def start(self, difficulty: int) -> None:
+    def start(self, difficulty: int, first_side: str = "red") -> None:
         self.difficulty = difficulty
+        self.first_side = first_side
         self.gs.new_game()
+        # Choosing who moves first changes only who moves first.
+        self.gs.turn = _COLOR[first_side]
         # Fresh AIPlayer per color, like the desktop controller: separate
         # transposition tables and time banks per side.
         self.ai_players = {
@@ -81,33 +97,54 @@ def _move_dict(move: Move) -> dict:
 
 
 def _winner_dict(gs: GameState) -> dict | None:
-    """Terminal result with a reason string, or None if the game continues."""
+    """Terminal result with a reason string, or None if the game continues.
+
+    The desktop-jungle-v1 order: den, elimination, immobilization, then the
+    no-capture draw.
+    """
     if gs.result is not None:
         winner = gs.result.winner
         loser = Color.BLACK if winner == Color.BLUE else Color.BLUE
-        if gs.board.alive_count(loser) == 0:
-            reason = _WIN_REASON_ELIMINATION
-        else:
-            reason = _WIN_REASON_DEN
-        return {"color": int(winner), "reason": reason}
-    if gs.is_50_move_draw():
-        return {"color": None, "reason": _DRAW_REASON_FIFTY}
+        # Den before elimination, as the brief orders them (only a constructed
+        # position can have both: a den entry never captures).
+        den = config.DEN_BLACK if loser == Color.BLACK else config.DEN_BLUE
+        occupant = gs.board.get(*den)
+        on_den = occupant != 0 and (occupant > 0) == (winner == Color.BLUE)
+        reason = _WIN_REASON_DEN if on_den else _WIN_REASON_ELIMINATION
+        return {"side": _SIDE[winner], "reason": reason}
     if not gs.legal_moves():
         winner = Color.BLACK if gs.turn == Color.BLUE else Color.BLUE
-        return {"color": int(winner), "reason": _WIN_REASON_STALEMATE}
+        return {"side": _SIDE[winner], "reason": _WIN_REASON_IMMOBILIZATION}
+    if gs.is_50_move_draw():
+        return {"side": None, "reason": _DRAW_REASON_NO_CAPTURE}
     return None
 
 
 def _captured_lists(gs: GameState) -> dict:
     """Animals each side has LOST, in capture order (for the side panel)."""
-    lost: dict[str, list[str]] = {"blue": [], "black": []}
+    lost: dict[str, list[str]] = {"red": [], "blue": []}
     for move in gs.history:
         if move is None or not move.captured:
             continue
-        victim_color = piece_id_color(move.captured)
-        key = "blue" if victim_color == Color.BLUE else "black"
-        lost[key].append(ANIMAL_NAMES[piece_id_animal(move.captured)])
+        lost[_SIDE[piece_id_color(move.captured)]].append(
+            ANIMAL_NAMES[piece_id_animal(move.captured)])
     return lost
+
+
+def _square(col: int, row: int) -> int:
+    """Wire square: ``row * 7 + col``."""
+    return row * config.COLS + col
+
+
+def _format_move(move: Move, mover_pid: int, number: int) -> str:
+    """``"12. R Lion A1->A2 xDog"`` (R red, B blue), as the Rust bridge."""
+    tag = "R" if piece_id_color(mover_pid) == Color.BLUE else "B"
+    name = ANIMAL_NAMES[piece_id_animal(mover_pid)]
+    text = (f"{number}. {tag} {name} {chr(65 + move.fc)}{move.fr + 1}"
+            f"->{chr(65 + move.tc)}{move.tr + 1}")
+    if move.captured:
+        text += f" x{ANIMAL_NAMES[piece_id_animal(move.captured)]}"
+    return text
 
 
 def _state_dict(gs: GameState) -> dict:
@@ -121,12 +158,16 @@ def _state_dict(gs: GameState) -> dict:
         if move is not None:
             last = _move_dict(move)
             break
+    played = [(m, pid) for m, pid in zip(gs.history, gs.mover_history) if m is not None]
     return {
-        "board": board_rows,           # board[row][col] -> piece id
-        "turn": int(gs.turn),
+        "board": board_rows,           # board[row][col] -> piece id (+red, -blue)
+        "turn": _SIDE[gs.turn],
+        "firstSide": _session.first_side,
         "plyCount": len(gs.history),
+        "noCapturePlies": gs._halfmove_clock,
         "legalMoves": [] if winner else [_move_dict(m) for m in gs.legal_moves()],
-        "history": gs.formatted_history(),
+        "history": [_format_move(m, pid, i + 1) for i, (m, pid) in enumerate(played)],
+        "moves": [[_square(m.fc, m.fr), _square(m.tc, m.tr)] for m, _ in played],
         "lastMove": last,
         "winner": winner,
         "terminal": winner is not None,
@@ -141,16 +182,25 @@ def _state_dict(gs: GameState) -> dict:
 def engine_info() -> str:
     import sys
     return _ok({
+        "title": "Claude Jungle",
+        "gameVersion": config.VERSION,
+        "model": "Claude Opus 5.5",
+        "codeAgent": "Claude Code",
         "engineVersion": config.VERSION,
-        "python": sys.version.split()[0],
+        "runtime": f"CPython {sys.version.split()[0]} (test oracle)",
+        "rulesId": "desktop-jungle-v1",
+        "rulesDigest": "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63",
+        "backend": "python",
     })
 
 
-def new_game(difficulty: int) -> str:
+def new_game(difficulty: int, first_side: str = "red") -> str:
     difficulty = int(difficulty)
     if difficulty not in (0, 1, 2):
         return _err(f"invalid difficulty: {difficulty}")
-    _session.start(difficulty)
+    if first_side not in _COLOR:
+        return _err(f"invalid first side: {first_side}")
+    _session.start(difficulty, first_side)
     return _ok({"state": _state_dict(_session.gs)})
 
 
@@ -202,7 +252,7 @@ def ai_move(time_budget_ms: int | None = None) -> str:
     })
 
 
-def undo_for_human(human_color: int) -> str:
+def undo_for_human(human_side: str) -> str:
     """Undo so the human is on move again (mirrors the desktop controller).
 
     Pops the AI reply and the human's move when both exist, or a single ply
@@ -211,7 +261,9 @@ def undo_for_human(human_color: int) -> str:
     gs = _session.gs
     if not gs.history:
         return _err("nothing to undo")
-    human = Color(int(human_color))
+    if human_side not in _COLOR:
+        return _err(f"invalid side: {human_side}")
+    human = _COLOR[human_side]
     if gs.turn == human and len(gs.history) >= 2:
         gs.undo_move()
         gs.undo_move()

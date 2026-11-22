@@ -1,84 +1,224 @@
-// End-to-end tests: real browser, real worker, real engine.
+// End-to-end tests of the standalone game: a real browser, the production
+// bundle as served, the real worker and engine.
 //
-// These are the evidence that swapping the engine did not change the protocol:
-// apart from the backend name asserted just below, every test here passed
-// unchanged across the move from Pyodide to Rust/WebAssembly.
+// Games are made reproducible with the controller's node-budget hook
+// (`controller.nodeBudget = {nodes, seed}`), which plays the AI through the
+// same seeded policy the Arena entrant uses instead of on the clock.
 
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { writeFileSync, mkdirSync } from 'node:fs';
 
-// Boot used to be a ~10 MB CPython download and needed a 150-second allowance.
-// It is now two same-origin files under 100 KB.
 async function waitForMenu(page) {
   await page.goto('/');
-  await expect(page.locator('#menu-overlay')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#menu-overlay')).toBeVisible({ timeout: 30_000 });
+  await page.waitForFunction(() => window.__jungle?.ready);
 }
 
-test('loads and initializes the wasm engine', async ({ page }) => {
+async function clickSquare(page, col, row) {
+  const { cell, flipped } = await page.evaluate(() => ({
+    cell: window.__jungle.app.renderer.cellSize,
+    flipped: window.__jungle.app.renderer.flipped,
+  }));
+  const [dc, dr] = flipped ? [6 - col, 8 - row] : [col, row];
+  await page.locator('#board').click({ position: { x: (dc + 0.5) * cell, y: (dr + 0.5) * cell } });
+}
+
+const ply = (page) => page.evaluate(() => window.__jungle.state?.plyCount ?? -1);
+
+test('loads with progress, shows identity, and enables controls', async ({ page }) => {
   await waitForMenu(page);
-  await expect(page.locator('#engine-info')).toContainText('WebAssembly');
   await expect(page.locator('#error-overlay')).toBeHidden();
+  await expect(page.locator('#id-model')).toHaveText('Claude Opus 5.5');
+  await expect(page.locator('#id-agent')).toHaveText('Claude Code');
+  await expect(page.locator('#id-engine')).toContainText('Claude Jungle');
+  await expect(page.locator('#id-runtime')).toContainText('WebAssembly');
+  await expect(page.locator('#btn-start-hva')).toBeEnabled();
+  await expect(page.locator('#loading-overlay')).toBeHidden();
+  const bootMs = await page.evaluate(() => window.__jungle.bootMs);
+  expect(bootMs).toBeLessThan(15_000);
 });
 
-test('human move via clicks gets an AI reply', async ({ page }) => {
-  await waitForMenu(page);
-  await page.click('.diff-btn[data-d="0"]');          // Easy
-  await page.click('#btn-start-hva');
-  await expect(page.locator('#game-area')).toBeVisible();
-  await expect(page.locator('#status-text')).toHaveText('Your turn');
-
-  // Click the Blue rat at (6,6), then its target (6,5) — legal from the start.
-  const cell = await page.evaluate(() => window.__jungle.app.renderer.cellSize);
-  const board = page.locator('#board');
-  await board.click({ position: { x: 6.5 * cell, y: 6.5 * cell } });
-  await board.click({ position: { x: 6.5 * cell, y: 5.5 * cell } });
-
-  // Human ply + AI reply must both land.
-  await expect.poll(
-    () => page.evaluate(() => window.__jungle.state?.plyCount),
-    { timeout: 30_000 },
-  ).toBeGreaterThanOrEqual(2);
-  await expect(page.locator('#history-list li')).toHaveCount(
-    await page.evaluate(() => window.__jungle.state.plyCount));
-  await expect(page.locator('#error-overlay')).toBeHidden();
-});
-
-test('undo returns the game to the human turn', async ({ page }) => {
+test('human move by clicks gets an AI reply; undo, flip and mute work', async ({ page }) => {
   await waitForMenu(page);
   await page.click('.diff-btn[data-d="0"]');
   await page.click('#btn-start-hva');
-  const cell = await page.evaluate(() => window.__jungle.app.renderer.cellSize);
-  const board = page.locator('#board');
-  await board.click({ position: { x: 6.5 * cell, y: 6.5 * cell } });
-  await board.click({ position: { x: 6.5 * cell, y: 5.5 * cell } });
-  await expect.poll(
-    () => page.evaluate(() => window.__jungle.state?.plyCount),
-    { timeout: 30_000 },
-  ).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('#status-text')).toHaveText('Your turn (Red)');
+
+  // Red rat on (6,6) = square 48, one step north.
+  await clickSquare(page, 6, 6);
+  await expect.poll(() => page.evaluate(() => window.__jungle.app.renderer.targets.length)).toBeGreaterThan(0);
+  await clickSquare(page, 6, 5);
+  await expect.poll(() => ply(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('#history-list li')).toHaveCount(await ply(page));
+
+  // Flip changes the view only.
+  const before = await page.evaluate(() => JSON.stringify(window.__jungle.state));
+  await page.click('#btn-flip');
+  expect(await page.evaluate(() => window.__jungle.app.renderer.flipped)).toBe(true);
+  expect(await page.evaluate(() => JSON.stringify(window.__jungle.state))).toBe(before);
+  await page.click('#btn-flip');
+
+  // Mute toggles and is announced.
+  await page.click('#btn-mute');
+  await expect(page.locator('#btn-mute')).toHaveAttribute('aria-pressed', 'true');
 
   await expect(page.locator('#btn-undo')).toBeEnabled();
   await page.click('#btn-undo');
-  await expect.poll(
-    () => page.evaluate(() => window.__jungle.state?.plyCount),
-  ).toBe(0);
-  await expect(page.locator('#status-text')).toHaveText('Your turn');
+  await expect.poll(() => ply(page)).toBe(0);
+  await expect(page.locator('#status-text')).toHaveText('Your turn (Red)');
+  await expect(page.locator('#error-overlay')).toBeHidden();
 });
 
-test('full AI-vs-AI game reaches a valid terminal state in-browser', async ({ page }) => {
+test('playing Blue: the AI opens, the board starts flipped, clicks map through the flip', async ({ page }) => {
   await waitForMenu(page);
-  // Drive the engine stack directly (worker + wasm) for speed; UI-level
-  // interaction is covered by the click test above.
-  const result = await page.evaluate(async () => {
-    const client = window.__jungle.app.client;
-    let { state } = await client.newGame(0);
-    let plies = 0;
-    while (!state.terminal && plies < 200) {
-      ({ state } = await client.aiMove(300));
-      plies++;
-    }
-    return { terminal: state.terminal, winner: state.winner, plies };
+  await page.click('.diff-btn[data-d="0"]');
+  await page.click('.side-btn[data-side="blue"]');
+  await expect(page.locator('#who-first')).toContainText('the AI moves first');
+  await page.click('#btn-start-hva');
+  expect(await page.evaluate(() => window.__jungle.app.renderer.flipped)).toBe(true);
+  await expect.poll(() => ply(page), { timeout: 30_000 }).toBe(1);
+  await expect(page.locator('#status-text')).toHaveText('Your turn (Blue)');
+  // Blue lion on (0,0) = square 0; step to (1,0) if free, else down.
+  const target = await page.evaluate(() => {
+    const m = window.__jungle.state.legalMoves.find((x) => x.fc === 0 && x.fr === 0);
+    return [m.tc, m.tr];
   });
-  expect(result.terminal).toBe(true);
-  expect(result.winner).not.toBeNull();
-  expect(['den', 'elimination', 'stalemate', 'fifty_move'])
-    .toContain(result.winner.reason);
+  await clickSquare(page, 0, 0);
+  await clickSquare(page, ...target);
+  await expect.poll(() => ply(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+});
+
+test('undo while the AI is thinking cancels the search at once', async ({ page }) => {
+  await waitForMenu(page);
+  await page.click('.diff-btn[data-d="2"]'); // Hard: a 2.5 s search
+  await page.click('#btn-start-hva');
+  await clickSquare(page, 6, 6);
+  await clickSquare(page, 6, 5);
+  await expect(page.locator('#status-text')).toContainText('thinking');
+  // The main thread stays free while the worker searches: the event loop keeps
+  // turning. (Measured with message-channel turns, not requestAnimationFrame,
+  // which headless browsers throttle for pages that are not in front.)
+  const turns = await page.evaluate(() => new Promise((resolve) => {
+    const ch = new MessageChannel();
+    let n = 0;
+    const end = performance.now() + 300;
+    ch.port1.onmessage = () => {
+      n++;
+      if (performance.now() < end) ch.port2.postMessage(0);
+      else resolve(n);
+    };
+    ch.port2.postMessage(0);
+  }));
+  expect(turns).toBeGreaterThan(50);
+  expect(await page.evaluate(() => window.__jungle.controller.aiThinking)).toBe(true);
+  // Flip responds during the search.
+  await page.click('#btn-flip');
+  expect(await page.evaluate(() => window.__jungle.app.renderer.flipped)).toBe(true);
+  await page.click('#btn-flip');
+
+  const t0 = Date.now();
+  await page.click('#btn-undo');
+  await expect.poll(() => ply(page)).toBe(0);
+  expect(Date.now() - t0).toBeLessThan(2_000);
+  await expect(page.locator('#status-text')).toHaveText('Your turn (Red)');
+  // The cancelled search's reply never lands: still ply 0 after it would have.
+  await page.waitForTimeout(2_800);
+  expect(await ply(page)).toBe(0);
+  await expect(page.locator('#error-overlay')).toBeHidden();
+});
+
+test('a scripted game against the AI ends at a verified terminal position', async ({ page }) => {
+  test.setTimeout(240_000);
+  await waitForMenu(page);
+  await page.click('.diff-btn[data-d="1"]');
+  await page.click('#btn-start-hva');
+  await page.evaluate(() => { window.__jungle.controller.nodeBudget = { nodes: 4000, seed: 11 }; });
+  // The first human move by clicks, the rest through the controller: the
+  // script always plays its first legal move (a weak, deterministic opponent).
+  await clickSquare(page, 6, 6);
+  await clickSquare(page, 6, 5);
+  const result = await page.evaluate(async () => {
+    const c = window.__jungle.controller;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < 2000 && !c.state.terminal; i++) {
+      if (c.humanToMove) await c.humanMove(c.state.legalMoves[0]);
+      else await sleep(5);
+    }
+    return { state: c.state };
+  });
+  const s = result.state;
+  expect(s.terminal).toBe(true);
+  expect(['den', 'elimination', 'immobilization', 'no-capture']).toContain(s.winner.reason);
+  // Verify the terminal position independently with the referee.
+  const verified = await page.evaluate(async (moves) => {
+    const ref = await import('/conformance/lib/referee.mjs');
+    let snap = ref.openingSnapshot('red');
+    for (const [src, dst] of moves) snap = ref.applyMove(snap, { src, dst });
+    return { status: snap.status, winner: snap.winner ?? null, reason: snap.reason };
+  }, s.moves);
+  expect(verified.reason).toBe(s.winner.reason);
+  expect(verified.winner).toBe(s.winner.side);
+  await expect(page.locator('#gameover-overlay')).toBeVisible({ timeout: 5_000 });
+});
+
+test('a complete AI-vs-AI game through the UI', async ({ page }) => {
+  test.setTimeout(240_000);
+  await waitForMenu(page);
+  await page.click('.first-btn[data-side="blue"]');
+  await page.click('#btn-start-ava');
+  await page.evaluate(() => {
+    const c = window.__jungle.controller;
+    c.nodeBudget = { nodes: 3000, seed: 3 };
+    c.configure({ avaSpeed: 'fast' });
+  });
+  await expect(page.locator('#gameover-overlay')).toBeVisible({ timeout: 200_000 });
+  const s = await page.evaluate(() => window.__jungle.state);
+  expect(s.terminal).toBe(true);
+  expect(s.firstSide).toBe('blue');
+  expect(['den', 'elimination', 'immobilization', 'no-capture']).toContain(s.winner.reason);
+  await expect(page.locator('#gameover-title')).not.toBeEmpty();
+});
+
+test('Download Arena .wasm saves bytes whose SHA-256 matches the manifest', async ({ page, request }) => {
+  await waitForMenu(page);
+  const manifest = await (await request.get('/arena/manifest.json')).json();
+  await page.locator('#arena-panel summary').click();
+  await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
+  await expect(page.locator('#arena-meta')).toContainText('Claude Jungle');
+  await expect(page.locator('#arena-meta')).toContainText('desktop-jungle-v1');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('#btn-download'),
+  ]);
+  expect(download.suggestedFilename()).toBe(manifest.file);
+  const path = await download.path();
+  const { readFileSync } = await import('node:fs');
+  const bytes = readFileSync(path);
+  expect(createHash('sha256').update(bytes).digest('hex')).toBe(manifest.sha256);
+  await expect(page.locator('#download-status')).toContainText('verified');
+});
+
+test('records cold load and AI response time per difficulty', async ({ page }, testInfo) => {
+  const browserName = testInfo.project.name; // msedge reports browserName 'chromium'
+  test.setTimeout(120_000);
+  const t0 = Date.now();
+  await waitForMenu(page);
+  const coldLoadMs = Date.now() - t0;
+  const timings = await page.evaluate(async () => {
+    const client = window.__jungle.app.client;
+    const out = {};
+    for (const d of [0, 1, 2]) {
+      await client.newGame(d, 'red');
+      const t = performance.now();
+      const res = await client.aiMove();
+      out[['easy', 'medium', 'hard'][d]] = { ms: Math.round(performance.now() - t), depth: res.search.depth, nodes: res.search.nodes };
+    }
+    return out;
+  });
+  // Outside test-results/, which Playwright clears on every run.
+  mkdirSync('reports', { recursive: true });
+  writeFileSync(`reports/timings-${browserName}.json`,
+    JSON.stringify({ browser: browserName, coldLoadMs, bootMs: await page.evaluate(() => window.__jungle.bootMs), ai: timings }, null, 2));
+  expect(timings.hard.ms).toBeLessThan(4_000);
 });

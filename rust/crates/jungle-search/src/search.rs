@@ -65,6 +65,25 @@ pub struct Limits {
     pub depth: Option<i32>,
     pub nodes: Option<u64>,
     pub movetime: Option<Duration>,
+    /// Make `nodes` a hard ceiling rather than a target.
+    ///
+    /// By default the node budget is polled with the clock, every 2048 nodes,
+    /// so a search may overrun it by up to 2047 -- harmless for A/B matches,
+    /// whose two sides overrun alike, and cheaper. The Arena contract instead
+    /// says the budget is a ceiling and that *every* visited position counts,
+    /// root and repeat visits included. With this set, the root counts on every
+    /// `search_root` (aspiration re-searches too), and a node is refused
+    /// *before* it is counted once the budget is spent, so `nodes <= budget`
+    /// holds exactly.
+    pub exact_nodes: bool,
+    /// Restrict the root to these moves, tried in this order among equals.
+    ///
+    /// The Arena's referee supplies the exact legal list for the turn and only
+    /// an index into it is accepted, so the root never considers a move outside
+    /// it. The order matters too: move ordering breaks score ties by position,
+    /// which is how a seeded shuffle of this list varies play reproducibly.
+    /// Moves the engine itself would not generate are dropped.
+    pub root_moves: Option<Vec<Move>>,
 }
 
 impl Limits {
@@ -85,6 +104,14 @@ impl Limits {
     pub fn movetime(ms: u64) -> Limits {
         Limits {
             movetime: Some(Duration::from_millis(ms)),
+            ..Default::default()
+        }
+    }
+    /// A node budget that is a hard ceiling. See [`Limits::exact_nodes`].
+    pub fn exact_nodes(n: u64) -> Limits {
+        Limits {
+            nodes: Some(n),
+            exact_nodes: true,
             ..Default::default()
         }
     }
@@ -113,6 +140,10 @@ pub struct Searcher {
     start_ms: f64,
     deadline_ms: Option<f64>,
     node_limit: Option<u64>,
+    /// `Limits::exact_nodes` for the current `think()`.
+    exact_nodes: bool,
+    /// `Limits::root_moves` for the current `think()`.
+    root_order: Option<Vec<Move>>,
     root_best: Option<Move>,
     root_moves_done: usize,
     /// Static evaluation per ply, for the improving heuristic. `EVAL_NONE` where
@@ -154,6 +185,8 @@ impl Searcher {
             start_ms: now_ms(),
             deadline_ms: None,
             node_limit: None,
+            exact_nodes: false,
+            root_order: None,
             root_best: None,
             root_moves_done: 0,
             static_stack: [EVAL_NONE; MAX_PLY],
@@ -201,6 +234,36 @@ impl Searcher {
         }
     }
 
+    /// Exact-budget accounting: refuse a node once the budget is spent. Called
+    /// *before* the node is counted, and only under `Limits::exact_nodes`.
+    #[inline(always)]
+    fn budget_spent(&mut self) -> bool {
+        if let Some(limit) = self.node_limit {
+            if self.nodes >= limit {
+                self.stopped = true;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The root's move list: every generated move, or -- under
+    /// `Limits::root_moves` -- the supplied moves the generator agrees with, in
+    /// the supplied order.
+    fn root_list(&self, pos: &Position, out: &mut MoveList) {
+        let Some(order) = &self.root_order else {
+            generate_into(pos, out);
+            return;
+        };
+        let mut generated = MoveList::new();
+        generate_into(pos, &mut generated);
+        for &m in order {
+            if generated.as_slice().contains(&m) && !out.as_slice().contains(&m) {
+                out.push(m);
+            }
+        }
+    }
+
     #[inline(always)]
     fn check_clock(&mut self) -> bool {
         if self.nodes & CLOCK_INTERVAL == 0 && self.out_of_time() {
@@ -227,12 +290,14 @@ impl Searcher {
             .movetime
             .map(|d| self.start_ms + d.as_secs_f64() * 1000.0);
         self.node_limit = limits.nodes;
+        self.exact_nodes = limits.exact_nodes && limits.nodes.is_some();
+        self.root_order = limits.root_moves.clone();
         self.tt.new_generation();
 
         let max_depth = limits.depth.unwrap_or(MAX_PLY as i32 - 2);
 
         let mut root = MoveList::new();
-        generate_into(pos, &mut root);
+        self.root_list(pos, &mut root);
         if root.is_empty() {
             return SearchResult {
                 best_move: None,
@@ -244,12 +309,15 @@ impl Searcher {
         // One legal move: play it. Searching would only tell us what we already
         // have to do, and the clock is better spent on the next position.
         if root.len() == 1 {
+            // The root counts as one visited position -- unless an exact
+            // budget of zero forbids even that.
+            let root_counted = !(self.exact_nodes && self.node_limit == Some(0));
             return SearchResult {
                 best_move: Some(root[0]),
                 score: 0,
                 depth: 1,
                 seldepth: 1,
-                nodes: 1,
+                nodes: u64::from(root_counted),
                 elapsed: self.elapsed(),
             };
         }
@@ -347,11 +415,23 @@ impl Searcher {
     }
 
     fn search_root(&mut self, pos: &mut Position, depth: i32, mut alpha: i32, beta: i32) -> i32 {
+        // Reset first: `think` reads this after an interrupted iteration, and a
+        // stale count from the previous call would claim root moves this one
+        // never searched.
+        self.root_moves_done = 0;
+        if self.exact_nodes {
+            if self.budget_spent() {
+                return -INF;
+            }
+            // The root is a visited position too.
+            self.nodes += 1;
+        }
+
         let key = pos.key();
         let tt_move = self.tt.probe(key, 0).and_then(|h| h.mv);
 
         let mut moves = MoveList::new();
-        generate_into(pos, &mut moves);
+        self.root_list(pos, &mut moves);
         let mut ordered = OrderedMoves::new(
             pos,
             moves,
@@ -370,7 +450,6 @@ impl Searcher {
         let mut best_score = -INF;
         let mut best_move = None;
         let mut idx = 0usize;
-        self.root_moves_done = 0;
 
         while let Some(m) = ordered.next_move() {
             pos.make(m);
@@ -438,6 +517,9 @@ impl Searcher {
         prev: Option<Move>,
         allow_null: bool,
     ) -> i32 {
+        if self.exact_nodes && self.budget_spent() {
+            return 0;
+        }
         self.nodes += 1;
         self.seldepth = self.seldepth.max(ply as usize);
         if self.check_clock() {
@@ -445,8 +527,23 @@ impl Searcher {
         }
 
         // Draws. Repetition is a search-side draw score, not a game rule.
-        if ply > 0 && (pos.is_repetition() || pos.is_fifty_move_draw()) {
+        if ply > 0 && pos.is_repetition() {
             return 0;
+        }
+        // The no-capture draw is the *last* terminal check in `desktop-jungle-v1`
+        // (den, elimination, immobilization, no-capture). A den entry is always a
+        // quiet move, so it can land exactly on the hundredth ply; and a quiet
+        // move can leave the opponent without a move on that same ply. Both are
+        // wins, not draws. The extra work runs only once the clock has expired.
+        if ply > 0 && pos.is_fifty_move_draw() {
+            if let Some(winner) = pos.result() {
+                return if winner == pos.side_to_move() {
+                    mate_in(ply)
+                } else {
+                    mated_in(ply)
+                };
+            }
+            return if pos.has_legal_moves() { 0 } else { mated_in(ply) };
         }
 
         // Mate-distance pruning: if we already have a mate at least this fast,
@@ -816,6 +913,9 @@ impl Searcher {
     /// only because quiescence never wrote to the transposition table; making the
     /// two agree removes the trap rather than the containment.
     fn quiesce(&mut self, pos: &mut Position, mut alpha: i32, beta: i32, ply: i32, qply: i32) -> i32 {
+        if self.exact_nodes && self.budget_spent() {
+            return 0;
+        }
         self.nodes += 1;
         self.seldepth = self.seldepth.max((ply + qply) as usize);
         if self.check_clock() {

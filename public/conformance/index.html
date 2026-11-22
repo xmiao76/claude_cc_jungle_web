@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jungle Conformance Host</title>
+  <link rel="icon" href="../assets/tiles/icon.png">
+  <link rel="stylesheet" href="host.css">
+</head>
+<body>
+  <header>
+    <h1>Jungle Arena conformance host</h1>
+    <p class="lede">
+      Loads an Arena entrant <code>.wasm</code> exactly as the
+      <a href="https://jungle-leaderboard.pages.dev/arena/upload/" rel="noopener">Jungle Arena</a>
+      does: transpiled in this page by jco-transpile 0.24.0, one fresh instance
+      per seat in its own Worker, <code>display.present</code> as the only import,
+      and a JavaScript referee (<code>desktop-jungle-v1</code>) that owns the position.
+      <a href="../">Back to the game</a>
+    </p>
+  </header>
+
+  <main>
+    <section class="panel" id="setup" aria-labelledby="setup-h">
+      <h2 id="setup-h">Entrants</h2>
+      <div class="entrants">
+        <fieldset>
+          <legend>Entrant A</legend>
+          <p class="source" id="a-source">Loading the bundled release&hellip;</p>
+          <label>Use a different file <input type="file" id="a-file" accept=".wasm"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Entrant B</legend>
+          <p class="source" id="b-source">Loading the fixture opponent&hellip;</p>
+          <label>Use a different file <input type="file" id="b-file" accept=".wasm"></label>
+          <label class="check"><input type="checkbox" id="b-same"> Same file as A (self-play)</label>
+        </fieldset>
+      </div>
+
+      <div class="settings">
+        <label>Difficulty
+          <select id="difficulty"><option>easy</option><option selected>medium</option><option>hard</option></select>
+        </label>
+        <label>Seed <input id="seed" type="number" value="20261120" min="0" max="4294967295"></label>
+        <label>Node budget
+          <select id="budget">
+            <option>1000</option><option>5000</option><option selected>20000</option>
+            <option>100000</option><option>500000</option>
+          </select>
+        </label>
+        <label>Move deadline
+          <select id="deadline"><option value="1000">1 s</option><option value="2000">2 s</option>
+            <option value="5000" selected>5 s</option><option value="10000">10 s</option><option value="30000">30 s</option></select>
+        </label>
+        <label>First move
+          <select id="first"><option value="red" selected>Red</option><option value="blue">Blue</option></select>
+        </label>
+        <label>Speed
+          <select id="speed"><option value="0">Fastest (1000 only)</option>
+            <option value="1" selected>Animated (333, 667, 1000)</option></select>
+        </label>
+      </div>
+      <div class="actions">
+        <button id="run-a-red" disabled>Play A as Red</button>
+        <button id="run-a-blue" disabled>Play A as Blue</button>
+        <button id="run-both" class="primary" disabled>Run both colours</button>
+        <button id="stop" disabled>Stop</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="adm-h">
+      <h2 id="adm-h">Admission checklist</h2>
+      <div class="admission">
+        <div><h3>A</h3><ol id="a-checks" class="checks"></ol><dl id="a-meta" class="meta"></dl></div>
+        <div><h3>B</h3><ol id="b-checks" class="checks"></ol><dl id="b-meta" class="meta"></dl></div>
+      </div>
+    </section>
+
+    <section class="panel boards" aria-labelledby="boards-h">
+      <h2 id="boards-h">Boards <span id="status" role="status" aria-live="polite">idle</span></h2>
+      <div class="board-pair">
+        <figure>
+          <figcaption><span class="dot red"></span> Red seat <span id="red-name"></span>
+            <label class="check"><input type="checkbox" id="red-flip"> Flip</label></figcaption>
+          <canvas id="red-board" width="448" height="576" aria-label="Red seat's board"></canvas>
+          <p class="board-note" id="red-note"></p>
+        </figure>
+        <figure>
+          <figcaption><span class="dot blue"></span> Blue seat <span id="blue-name"></span>
+            <label class="check"><input type="checkbox" id="blue-flip" checked> Flip</label></figcaption>
+          <canvas id="blue-board" width="448" height="576" aria-label="Blue seat's board"></canvas>
+          <p class="board-note" id="blue-note"></p>
+        </figure>
+      </div>
+      <label class="seek">Replay revision <input type="range" id="seek" min="0" max="0" value="0" disabled>
+        <output id="seek-out">0</output></label>
+    </section>
+
+    <section class="panel" aria-labelledby="res-h">
+      <h2 id="res-h">Results</h2>
+      <table id="results">
+        <thead><tr><th>Red</th><th>Blue</th><th>Result</th><th>Revisions</th><th>Slowest move</th><th>Every revision rendered</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button id="export" disabled>Export results (JSON)</button>
+      <pre id="log" aria-label="Log"></pre>
+    </section>
+  </main>
+  <script type="module" src="host.mjs"></script>
+</body>
+</html>

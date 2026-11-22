@@ -1,6 +1,8 @@
 // Sound effects via Web Audio. Browsers block audio until a user gesture,
 // so the AudioContext is created/resumed lazily on first play attempt.
 
+import { fetchResource } from './resources.js';
+
 const SOUND_FILES = {
   move: 'assets/sounds/move.wav',
   capture: 'assets/sounds/capture.wav',
@@ -31,7 +33,7 @@ export class AudioManager {
       this._loading = Promise.all(
         Object.entries(SOUND_FILES).map(async ([name, url]) => {
           try {
-            const buf = await (await fetch(url)).arrayBuffer();
+            const buf = await (await fetchResource(url)).arrayBuffer();
             this._buffers[name] = await this._ctx.decodeAudioData(buf);
           } catch {
             // Missing/undecodable sound: degrade silently, like the desktop app.

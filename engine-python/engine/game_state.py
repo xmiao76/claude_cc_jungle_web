@@ -147,22 +147,23 @@ class GameState:
         return self._halfmove_clock >= _FIFTY_MOVE_PLIES
 
     def is_terminal(self) -> bool:
+        # desktop-jungle-v1 order: den, elimination (both in ``result``), then
+        # immobilization, then the no-capture draw.
         if self.result is not None:
             return True
-        if self.is_50_move_draw():
-            return True
         if not self.legal_moves():
-            # No legal moves = current player loses (stalemate rule)
+            # No legal moves = current player loses (immobilization)
+            return True
+        if self.is_50_move_draw():
             return True
         return False
 
     def get_winner(self) -> Color | None:
         if self.result is not None:
             return self.result.winner
-        if self.is_50_move_draw():
-            return None
         if not self.legal_moves():
-            # Current player has no moves → they lose
+            # Current player has no moves → they lose, even on the hundredth
+            # no-capture ply: immobilization outranks the draw.
             return Color.BLACK if self.turn == Color.BLUE else Color.BLUE
         return None
 

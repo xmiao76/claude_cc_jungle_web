@@ -1,4 +1,12 @@
-/* Jungle — Dou Shou Qi web UI */
+/* Claude Jungle — Dou Shou Qi web UI */
+
+/* The caption face, shared with the Arena entrant's frames (SIL OFL). */
+@font-face {
+  font-family: "Atkinson Hyperlegible";
+  src: url("../assets/fonts/AtkinsonHyperlegible-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -12,6 +20,8 @@
   --accent: #7bc144;
   --accent-dark: #5a9c2e;
   --gold: #ffd700;
+  --red: #d64234;
+  --blue: #3a78dc;
 }
 
 html, body {
@@ -103,6 +113,8 @@ button.secondary:hover { background: var(--border); }
   border-radius: 50%; animation: spin 0.9s linear infinite;
 }
 .spinner.small { width: 14px; height: 14px; border-width: 2px; display: inline-block; margin: 0 6px 0 0; vertical-align: -2px; }
+/* The class sets display, which would otherwise beat the hidden attribute. */
+.spinner[hidden] { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Game layout */
@@ -138,16 +150,42 @@ button.secondary:hover { background: var(--border); }
 
 .captured { font-size: 0.8rem; color: var(--text-dim); display: flex; flex-direction: column; gap: 4px; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-.dot.blue { background: #3c78dc; }
-.dot.black { background: #111; border: 1px solid #555; }
+.dot.red { background: var(--red); }
+.dot.blue { background: var(--blue); }
+.segmented .dot { width: 9px; height: 9px; margin-right: 5px; }
 
 #history-list {
-  list-style: none; overflow-y: auto; flex: 1; min-height: 60px;
+  list-style: decimal inside; overflow-y: auto; flex: 1; min-height: 60px;
   font-size: 0.78rem; font-family: Consolas, monospace; color: var(--text-dim);
   border-top: 1px solid var(--border); padding-top: 6px;
 }
 #history-list li { padding: 2px 0; white-space: nowrap; }
 #history-list li:last-child { color: var(--text); }
+#history-list li.red::marker { color: var(--red); }
+#history-list li.blue::marker { color: var(--blue); }
+
+/* Loading progress */
+.progress { height: 10px; border-radius: 5px; background: var(--border); overflow: hidden; }
+.progress-bar { height: 100%; width: 0; background: var(--accent); transition: width 0.15s; }
+
+/* Identity block: model, code agent, engine, runtime */
+.identity { display: grid; gap: 4px; text-align: left; font-size: 0.82rem; margin-top: -6px; }
+.identity > div { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; }
+.identity dt { color: var(--text-dim); }
+.identity dd { color: var(--text); overflow-wrap: anywhere; }
+.identity.small { font-size: 0.78rem; }
+
+/* Arena panel */
+.arena { text-align: left; font-size: 0.85rem; color: var(--text-dim); }
+.arena summary { cursor: pointer; color: var(--text); }
+.arena > div { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.arena .sha code { font-size: 0.72rem; overflow-wrap: anywhere; color: var(--text); }
+.arena .steps { margin-left: 18px; line-height: 1.5; }
+.arena button.primary { font-size: 0.95rem; }
+/* The single-file build (data-embedded) has no separate pages to link to. */
+html[data-embedded] .site-only { display: none; }
+a { color: var(--accent); }
+button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 /* Narrow screens: stack panel under board */
 @media (max-width: 720px) {

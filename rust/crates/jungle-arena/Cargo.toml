@@ -1,0 +1,22 @@
+[package]
+name = "jungle-arena"
+description = "Jungle Arena entrant: a WebAssembly Component implementing jungle:arena/competitor@1.0.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+jungle-game = { path = "../jungle-game" }
+jungle-render = { path = "../jungle-render" }
+
+# The bindings exist only in the wasm build; the host build is the adapter,
+# which is what `cargo test` exercises.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Pinned exactly: the component's encoding must stay readable by the Arena's
+# transpiler (@bytecodealliance/jco-transpile 0.24.0). `async` is off so no
+# component-model async intrinsics can ever be imported.
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc", "std"] }
+
+[lib]
+crate-type = ["cdylib", "rlib"]

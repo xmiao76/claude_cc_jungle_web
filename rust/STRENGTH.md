@@ -61,6 +61,39 @@ Baseline for every row is `SearchParams::default()` at the time of the run.
 | `use_capture_history` + `use_cont_history` | 25k nodes | 2000 | 50.0% | −0 [−10, +10] | no |
 | *(replication)* new default vs `use_improving=false` | 25k nodes | 1200 | 52.6% | **+18 [+5, +31]** | — |
 | *(A/A control)* default vs default | 25k nodes | 400 | 50.0% | −0 [−23, +23] | — |
+| `Limits::exact_nodes` (v3.0, Arena only) | 3M nodes, startpos | bench ×3 | — | 2,494k vs 2,481k nps, polled vs exact: **no measurable cost** | Arena only |
+
+### v3.0: the `desktop-jungle-v1` rules, and the Arena's node ceiling
+
+**Every row above was measured under the old rules.** v3.0 adopted the Jungle
+Arena's `desktop-jungle-v1` profile in both engines. A piece on an enemy trap is
+now rank 0 as an *attacker* too; before, only as a defender. And immobilization
+now outranks the 100-ply no-capture draw. This is a rules change, not a tuning
+change. The search did not change behind a flag, so no A/B row exists for it.
+Positions with a trapped attacker are rare, so the old conclusions should hold,
+but treat the table as a baseline from before the change. Re-measure anything
+that depends on trap play.
+
+Two search controls arrived with it, both on `Limits`, so neither touches a
+`SearchParams` default or any `--nodes` match:
+
+- **`exact_nodes`** makes the node budget a hard ceiling. It counts the root on
+  every `search_root`, including aspiration re-searches, and refuses a node
+  *before* counting it once the budget is spent. The default polled limit can
+  overrun by up to 2047 nodes. That stays the default, because A/B matches
+  depend on it (`tests/budget.rs` pins both behaviours). Priced natively at 3M
+  nodes from the start position, in three rounds: polled 2,173 / 2,469 / 2,481k
+  nps, exact 2,298 / 2,486 / 2,494k nps. That is within noise; the check is one
+  comparison per node.
+- **`root_moves`** restricts the root to the Arena referee's legal list, and
+  orders it. Ties in move ordering fall to the earlier move, so a seeded shuffle
+  of this list is how `jungle_game::Policy` varies play while staying
+  deterministic.
+
+The Arena policy is depth-capped per level, with the same caps as the site:
+Easy 3, Medium 5, Hard unlimited. Within a level it is bounded only by nodes.
+How strong the Arena entrant is at each visitor budget (1k–500k nodes) has
+**not** been measured against other entrants yet.
 
 ### Evaluation
 
