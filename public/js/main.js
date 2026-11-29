@@ -8,6 +8,7 @@ import { AudioManager } from './audio.js';
 import { GameController } from './game-controller.js';
 import { setupArenaPanel } from './arena-download.js';
 import { setGithubLink } from './github-url.js';
+import { engineMode } from './resources.js';
 
 const $ = (id) => document.getElementById(id);
 const DIFFICULTIES = ['Easy', 'Medium', 'Hard'];
@@ -81,11 +82,23 @@ class App {
     }
   }
 
+  /** The engine's own identity: the same values the Arena entrant's info() reports. */
   showIdentity(info) {
+    $('id-title').textContent = info.title;
+    $('game-byline').textContent = info.title;
+    document.title = `Jungle — ${info.title}`;
+    $('id-version').textContent = info.gameVersion;
     $('id-model').textContent = info.model;
     $('id-agent').textContent = info.codeAgent;
-    $('id-engine').textContent = `${info.title} ${info.gameVersion} · ${info.engineVersion}`;
-    $('id-runtime').textContent = info.runtime;
+    const platform = (info.modelPlatform ?? '').trim();
+    $('id-platform').textContent = platform;
+    $('id-platform-row').hidden = !platform;
+    $('id-engine').textContent = info.engineVersion || '—';
+    // Where the engine actually runs: a worker, or (single file, when the
+    // browser refuses one) the page's main thread.
+    const mode = engineMode();
+    document.documentElement.dataset.engineMode = mode;
+    $('id-runtime').textContent = `${info.runtime}, ${mode === 'worker' ? 'in a Web Worker' : 'on the main thread'}`;
     setGithubLink($('id-github'), info.githubUrl);
   }
 

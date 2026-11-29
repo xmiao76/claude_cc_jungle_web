@@ -4,10 +4,12 @@
 //!   difficulty, seed}`, the snapshot in the Arena's jco shape -- and prints the
 //!   index `jungle_game::Policy` picks. `tests/arena` asks the release
 //!   component the same questions and requires the same answers.
-//! * `jungle walk <games> <seed>` plays seeded random games through
-//!   `jungle_game::adjudicate` and prints one JSON object per game: the moves
-//!   and, after every ply, the board, counter, side to move and result. The
-//!   JavaScript referee replays them and must agree on every field.
+//! * `jungle walk <games> <seed> [--repeat-bias <pct>]` plays seeded random
+//!   games through `jungle_game::adjudicate` and prints one JSON object per
+//!   game: the moves and, after every ply, the board, counter, side to move and
+//!   result. The JavaScript referee replays them and must agree on every field.
+//!   `--repeat-bias` makes each side step straight back that percentage of the
+//!   time, which is how games reach the threefold repetition draw.
 
 use std::io::{self, BufRead, Write};
 
@@ -109,8 +111,30 @@ fn board_string(s: &Snapshot) -> String {
 }
 
 pub fn walk(args: &[String]) -> Result<(), String> {
-    let games: usize = args.first().and_then(|s| s.parse().ok()).unwrap_or(20);
-    let seed: u64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
+    // The flag first, wherever it is, so the positionals are what is left.
+    let mut positional: Vec<&String> = Vec::new();
+    let mut repeat_bias: u64 = 0;
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        if a == "--repeat-bias" {
+            repeat_bias = rest
+                .next()
+                .and_then(|s| s.parse().ok())
+                .filter(|&p| p <= 100)
+                .ok_or("--repeat-bias takes a percentage, 0 to 100")?;
+        } else if a.starts_with("--") {
+            return Err(format!("unknown flag {a}"));
+        } else {
+            positional.push(a);
+        }
+    }
+    let number = |i: usize, default: u64, what: &str| -> Result<u64, String> {
+        positional
+            .get(i)
+            .map_or(Ok(default), |s| s.parse().map_err(|_| format!("bad {what} {s:?}")))
+    };
+    let games = number(0, 20, "game count")? as usize;
+    let seed = number(1, 1, "seed")?;
     let mut rng = SplitMix64::new(seed);
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -119,17 +143,27 @@ pub fn walk(args: &[String]) -> Result<(), String> {
         let mut s = Snapshot::opening(first);
         let mut plies = Vec::new();
         while s.status == Phase::Playing && s.rev < 3_000 {
-            let legal = legal_moves(&s.position().map_err(|e| e.to_string())?);
+            let pos = s.position().map_err(|e| e.to_string())?;
+            let legal = legal_moves(&pos);
             // Prefer captures and den entries most of the time, so games reach
             // every kind of ending rather than drifting into the 100-ply draw.
-            let pos = s.position().map_err(|e| e.to_string())?;
             let noisy: Vec<PlyMove> = legal
                 .iter()
                 .copied()
                 .filter(|m| pos.piece_at(m.dst).is_some() || m.dst == 3 || m.dst == 59)
                 .collect();
             let pool = if !noisy.is_empty() && rng.below(4) != 0 { &noisy } else { &legal };
-            let m = pool[rng.below(pool.len() as u64) as usize];
+            // The mover's own previous move, reversed, when it is still legal.
+            let back = (repeat_bias > 0 && s.history.len() >= 2)
+                .then(|| {
+                    let m = s.history[s.history.len() - 2];
+                    PlyMove::new(m.dst, m.src)
+                })
+                .filter(|m| legal.contains(m));
+            let m = match back {
+                Some(b) if rng.below(100) < repeat_bias => b,
+                _ => pool[rng.below(pool.len() as u64) as usize],
+            };
             s = apply(&s, m).map_err(|e| e.to_string())?;
             plies.push(json!({
                 "move": [m.src, m.dst],

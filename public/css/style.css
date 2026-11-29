@@ -1,4 +1,4 @@
-/* Claude Jungle — Dou Shou Qi web UI */
+/* Jungle — Dou Shou Qi web UI */
 
 /* The caption face, shared with the Arena entrant's frames (SIL OFL). */
 @font-face {
@@ -34,6 +34,9 @@ html, body {
 
 h1 { font-size: 2rem; letter-spacing: 1px; }
 h1 .subtitle { font-size: 1rem; color: var(--text-dim); font-weight: normal; margin-left: 6px; }
+/* Who built this release: the identity title, under the game's name. */
+.byline { color: var(--gold); font-size: 0.9rem; letter-spacing: 0.5px; margin-top: -10px; }
+#panel .byline { margin-top: -4px; font-size: 0.82rem; }
 h2 { font-size: 1.3rem; }
 h3 { font-size: 0.95rem; color: var(--text-dim); margin-top: 12px; text-transform: uppercase; letter-spacing: 1px; }
 
@@ -171,6 +174,8 @@ button.secondary:hover { background: var(--border); }
 /* Identity block: model, code agent, engine, runtime */
 .identity { display: grid; gap: 4px; text-align: left; font-size: 0.82rem; margin-top: -6px; }
 .identity > div { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; }
+/* `display: grid` above would otherwise beat the browser's [hidden] rule. */
+.identity > div[hidden] { display: none; }
 .identity dt { color: var(--text-dim); }
 .identity dd { color: var(--text); overflow-wrap: anywhere; }
 .identity.small { font-size: 0.78rem; }

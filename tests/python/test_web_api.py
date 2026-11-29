@@ -6,6 +6,7 @@ Color.BLUE, the bottom player) and "blue" (Color.BLACK, the top player).
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -56,7 +57,7 @@ def test_new_game_returns_starting_state():
     assert state["moves"] == []
     assert len(state["legalMoves"]) == 24
     assert state["captured"] == {"red": [], "blue": []}
-    # desktop-jungle-v1 layout: red elephant on 42 = (0,6), blue lion on 0.
+    # desktop-jungle-v2 layout: red elephant on 42 = (0,6), blue lion on 0.
     assert state["board"][6][0] == 8
     assert state["board"][0][0] == -7
 
@@ -88,11 +89,38 @@ def test_engine_info_reports_version():
     assert res["ok"] is True
     assert res["data"]["engineVersion"]
     assert res["data"]["backend"] == "python"
-    assert res["data"]["title"] == "Claude Jungle"
-    assert res["data"]["rulesId"] == "desktop-jungle-v1"
+    assert res["data"]["title"] == "Claude-Opus-5.5 · ClaudeCode"
+    assert res["data"]["modelPlatform"] == "official"
+    assert res["data"]["rulesId"] == "desktop-jungle-v2"
+    assert res["data"]["rulesDigest"] == (
+        "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
+    )
     assert res["data"]["githubUrl"] == "https://github.com/xmiao76/claude_cc_jungle_web"
     for key in ("gameVersion", "model", "codeAgent", "runtime", "rulesDigest"):
         assert res["data"][key]
+
+
+def test_title_rule_matches_the_brief():
+    t = web_api.compose_title
+    assert t("Claude-Opus-5.5", "ClaudeCode", "official") == "Claude-Opus-5.5 · ClaudeCode"
+    assert t("Claude-Opus-5.5", "ClaudeCode", "") == "Claude-Opus-5.5 · ClaudeCode"
+    assert (
+        t("Claude-Opus-5.5", "ClaudeCode", "SomeProvider")
+        == "Claude-Opus-5.5 · ClaudeCode · SomeProvider"
+    )
+
+
+def test_identity_mirrors_the_committed_release():
+    """The oracle's identity is a mirror of the shipped one (metadata.rs);
+    the committed release manifest is that build's own info()."""
+    manifest = Path(__file__).resolve().parents[2] / "release" / "manifest.json"
+    if not manifest.exists():
+        pytest.skip("no committed release yet")
+    shipped = json.loads(manifest.read_text(encoding="utf-8"))["metadata"]
+    info = _call(web_api.engine_info)["data"]
+    for key in ("title", "model", "codeAgent", "modelPlatform", "githubUrl",
+                "rulesId", "rulesDigest"):
+        assert info[key] == shipped.get(key), key
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +268,7 @@ def test_replay_rejects_malformed_payload():
 
 
 # ---------------------------------------------------------------------------
-# desktop-jungle-v1 results
+# desktop-jungle-v2 results
 # ---------------------------------------------------------------------------
 
 def test_immobilization_outranks_the_no_capture_draw():
@@ -265,3 +293,32 @@ def test_the_hundredth_quiet_ply_draws():
     state = _call(web_api.apply_move, 0, 6, 1, 6)["data"]["state"]
     assert state["winner"] == {"side": None, "reason": "no-capture"}
     assert state["terminal"] is True
+
+
+def test_the_third_occurrence_draws_and_undo_steps_back_out():
+    # The brief's repetition rows: red cat 42, blue dog 6, red to move, 92
+    # quiet plies before. The eighth ply repeats the start a third time, which
+    # is checked before the hundredth quiet ply it also reaches.
+    gs = _custom_state([
+        (0, 6, Color.BLUE, Animal.CAT),
+        (6, 0, Color.BLACK, Animal.DOG),
+    ])
+    gs._halfmove_clock = 92
+    shuffle = [(0, 6, 1, 6), (6, 0, 5, 0), (1, 6, 0, 6), (5, 0, 6, 0)]
+    for i, ply in enumerate(shuffle * 2):
+        state = _call(web_api.apply_move, *ply)["data"]["state"]
+        if i < 7:
+            assert state["winner"] is None, i
+    assert state["winner"] == {"side": None, "reason": "repetition"}
+    assert state["noCapturePlies"] == 100
+    assert state["terminal"] is True
+    assert state["legalMoves"] == []
+    assert _call(web_api.apply_move, 0, 6, 1, 6)["ok"] is False
+
+    # Undo out of the draw (red, the human, is to move): two plies back.
+    state = _call(web_api.undo_for_human, "red")["data"]["state"]
+    assert state["plyCount"] == 6
+    assert state["winner"] is None
+    assert _call(web_api.apply_move, 1, 6, 0, 6)["data"]["state"]["winner"] is None
+    state = _call(web_api.apply_move, 5, 0, 6, 0)["data"]["state"]
+    assert state["winner"] == {"side": None, "reason": "repetition"}

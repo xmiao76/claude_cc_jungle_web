@@ -19,8 +19,9 @@ build for no benefit here.
 | `crates/jungle-py` **not copied** | The PyO3 extension has no consumer in a browser build, and it drags `pyo3 -> pyo3-ffi -> libc` plus a build-time Python interpreter into CI. Recover it from upstream if a Python↔Rust cross-match is ever wanted. |
 | `crates/jungle-wasm` **added** | The `wasm-bindgen` facade this repository ships. Modelled on upstream's `jungle-py/src/lib.rs`, which is the same job for a different host. |
 | `jungle-search` time source | `std::time::Instant` panics on `wasm32-unknown-unknown`. Replaced with a platform shim; native behaviour is unchanged and the frozen perft and tactics tests prove it. Since v3.0 the shim's `js-sys` clock is behind the `js-clock` feature, so the Arena component builds with no clock at all. |
-| **Trap rule (v3.0)** | `rules.rs`: a piece on an enemy trap is rank 0 **as an attacker too** (it cannot capture an untrapped piece as it leaves). This is the Jungle Arena's `desktop-jungle-v1` profile; upstream keeps the defence-only rule. See divergence #1 below. |
-| **Terminal order (v3.0)** | `position.rs` `winner()`/`is_terminal()` and `search.rs` (the no-capture draw check) now rank immobilization above the 100-ply draw, and a den entry above both: den, elimination, immobilization, no-capture. Upstream ranks the draw above immobilization. |
+| **Trap rule (v3.0)** | `rules.rs`: a piece on an enemy trap is rank 0 **as an attacker too** (it cannot capture an untrapped piece as it leaves). This is the Jungle Arena's `desktop-jungle-v1` profile, kept by `desktop-jungle-v2`; upstream keeps the defence-only rule. See divergence #1 below. |
+| **Terminal order (v3.0)** | `position.rs` `winner()`/`is_terminal()` and `search.rs` (the no-capture draw check) now rank immobilization above the 100-ply draw, and a den entry above both: den, elimination, immobilization, no-capture (v4.0 slots the repetition draw in before no-capture, at game level). Upstream ranks the draw above immobilization. |
+| **Repetition draw (v4.0)** | `desktop-jungle-v2` adds the threefold repetition draw (a position -- the 63 squares and the side to move -- occurring for the third time), between immobilization and no-capture. It is a *game* rule, so it is adjudicated where a game exists (`jungle_game::outcome`, the site session, the CLI match runner) from the position's key history; `Position::is_terminal()`/`winner()` stay positional, which keeps the golden corpus (no history) byte-for-byte. Added: `Position::repetitions()` (the game-level count), `Position::history_len()` and `Position::is_search_repetition()` (the search rule behind the `use_search_repetition` flag). The search's default two-fold `is_repetition()` is unchanged. |
 | `Position::startpos_with` (v3.0) | Either side may move first; the layout is unchanged. |
 | `Limits::exact_nodes`, `Limits::root_moves` (v3.0) | The Arena's node ceiling and legal-list restriction. Off by default, so upstream behaviour and every `--nodes` A/B match are unchanged. See `STRENGTH.md`. |
 | `crates/jungle-game`, `jungle-render`, `jungle-arena`, `jungle-fixture` **added** | The shared game layer, the in-component renderer, the Arena entrant and its conformance fixture. Authored here; not part of upstream. |
@@ -54,7 +55,8 @@ on every position the walk visits rather than only the 10,000 it keeps.
 ### 1. The trap rule — fixed in this repository's Python, then changed in both (v3.0)
 
 > **v3.0 reversed the decision below, on purpose.** The Jungle Arena referees
-> the `desktop-jungle-v1` profile (`rules/desktop-jungle-v1.json`). Its
+> the `desktop-jungle-v1` profile (now `rules/desktop-jungle-v2.json`, which
+> keeps it). Its
 > conformance case `trapped-attacker` (`{"10":"red:tiger","11":"blue:cat"}`,
 > 10 -> 11) must be **illegal**: a trapped piece is vulnerable *and* disarmed.
 > Both engines changed together.

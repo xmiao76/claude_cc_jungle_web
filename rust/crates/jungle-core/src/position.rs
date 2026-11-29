@@ -353,17 +353,69 @@ impl Position {
         self.history[self.history.len() - back..].contains(&key)
     }
 
+    /// How many position keys the history holds: the game's positions before
+    /// this one, plus any the search has stepped through to reach it.
+    #[inline(always)]
+    pub fn history_len(&self) -> usize {
+        self.history.len()
+    }
+
+    /// The search's repetition rule behind `use_search_repetition`, a port of
+    /// the Python engine's `_is_search_draw`: a draw if the position repeats
+    /// one on the search path at or after `floor` (a cycle), or -- outside a
+    /// null-move subtree, where `floor == root_len` -- if the game had already
+    /// reached it twice before the root, so this is the third occurrence.
+    /// `root_len` is [`Position::history_len`] at the search root; `floor` is
+    /// that, or the length just after the innermost null move on the path. Like
+    /// [`Position::is_repetition`], it looks back no further than the last
+    /// capture.
+    pub fn is_search_repetition(&self, root_len: usize, floor: usize) -> bool {
+        let key = self.key();
+        let n = self.history.len();
+        let start = n - (self.halfmove as usize).min(n);
+        if self.history[floor.max(start).min(n)..].contains(&key) {
+            return true;
+        }
+        if floor != root_len {
+            return false;
+        }
+        let end = root_len.min(n);
+        start < end && self.history[start..end].iter().filter(|&&k| k == key).count() >= 2
+    }
+
+    /// How many times the current position has occurred in the game, this
+    /// occurrence included: the `desktop-jungle-v2` threefold rule draws when a
+    /// committed move makes this 3. A position is the pieces plus the side to
+    /// move, which is exactly [`Position::key`].
+    ///
+    /// Game level only. The search pushes null moves onto the same history, so
+    /// a count taken inside a search is meaningless; the search keeps its own
+    /// two-fold [`Position::is_repetition`]. Like that check, the scan stops at
+    /// the last capture: every earlier position had more pieces.
+    ///
+    /// Not in the upstream engine (see `rust/VENDORED.md`).
+    pub fn repetitions(&self) -> u32 {
+        let key = self.key();
+        let back = (self.halfmove as usize).min(self.history.len());
+        1 + self.history[self.history.len() - back..]
+            .iter()
+            .filter(|&&k| k == key)
+            .count() as u32
+    }
+
     pub fn has_legal_moves(&self) -> bool {
         !generate(self).is_empty()
     }
 
     /// Terminal in the same sense as `GameState.is_terminal`: decided, the side
-    /// to move has no move at all, or drawn by the no-capture rule.
+    /// to move has no move at all, or drawn by the no-capture rule. Positional
+    /// only: the threefold repetition draw needs the game's history and is
+    /// adjudicated by `jungle_game::outcome` (and [`Position::repetitions`]).
     pub fn is_terminal(&self) -> bool {
         self.result().is_some() || !self.has_legal_moves() || self.is_fifty_move_draw()
     }
 
-    /// The winner, with the `desktop-jungle-v1` precedence that
+    /// The winner, with the positional `desktop-jungle-v2` precedence that
     /// `GameState.get_winner` shares: den, then elimination (both in
     /// [`Position::result`]), then immobilization, then the no-capture draw.
     /// Having no legal move is a **loss** for the side to move, and it beats the
@@ -571,6 +623,105 @@ mod tests {
         // A run that never repeated anything would pass vacuously.
         assert!(checked > 10_000, "not enough positions checked: {checked}");
         assert!(repetitions > 100, "too few repetitions seen: {repetitions}");
+    }
+
+    #[test]
+    fn bounded_repetition_count_equals_a_full_history_count() {
+        // The same argument as the two-fold scan above, for the game-level
+        // threefold count: only positions since the last capture can match.
+        let mut rng = Rng(0x0BAD_CAFE_1234_5678);
+        let mut thirds = 0usize;
+        for _ in 0..300 {
+            let mut p = Position::startpos();
+            let mut played: Vec<Move> = Vec::new();
+            for _ in 0..120 {
+                if p.result().is_some() {
+                    break;
+                }
+                let moves = generate(&p);
+                if moves.is_empty() {
+                    break;
+                }
+                // Half the time, step straight back: random play alone almost
+                // never reaches a third occurrence.
+                let back = played
+                    .len()
+                    .checked_sub(2)
+                    .map(|i| Move::new(played[i].to(), played[i].from()))
+                    .filter(|m| moves.as_slice().contains(m));
+                let quiet: Vec<_> = moves
+                    .as_slice()
+                    .iter()
+                    .copied()
+                    .filter(|m| p.piece_at(m.to()).is_none())
+                    .collect();
+                let pool = if !quiet.is_empty() && rng.next() % 16 != 0 {
+                    quiet
+                } else {
+                    moves.as_slice().to_vec()
+                };
+                let mv = match back {
+                    Some(b) if rng.next() % 2 == 0 => b,
+                    _ => pool[rng.below(pool.len())],
+                };
+                p.make(mv);
+                played.push(mv);
+                let key = p.key();
+                let full = 1 + p.history.iter().filter(|&&k| k == key).count() as u32;
+                assert_eq!(p.repetitions(), full, "bounded count disagreed");
+                if full >= 3 {
+                    thirds += 1;
+                }
+            }
+        }
+        assert!(thirds > 10, "too few third occurrences seen: {thirds}");
+    }
+
+    #[test]
+    fn the_briefs_shuffle_repeats_the_start_on_the_eighth_ply() {
+        // desktop-jungle-v2's table: red cat 42, blue dog 6, red to move. The
+        // engine's Blue is wire red (bottom).
+        let mut p = Position::empty();
+        p.place(42, Piece::new(Color::Blue, animal::CAT));
+        p.place(6, Piece::new(Color::Black, animal::DOG));
+        p.stm = Color::Blue;
+        assert_eq!(p.repetitions(), 1);
+        let plies = [(42, 43), (6, 5), (43, 42), (5, 6), (42, 43), (6, 5), (43, 42), (5, 6)];
+        let mut counts = Vec::new();
+        for (from, to) in plies {
+            p.make(Move::new(from, to));
+            counts.push(p.repetitions());
+        }
+        assert_eq!(counts, [1, 1, 1, 2, 2, 2, 2, 3]);
+        p.unmake();
+        assert_eq!(p.repetitions(), 2, "unmake pops the key");
+    }
+
+    #[test]
+    fn the_search_repetition_rule_counts_like_the_game() {
+        // The brief's shuffle again: red cat 42, blue dog 6.
+        let mut p = Position::empty();
+        p.place(42, Piece::new(Color::Blue, animal::CAT));
+        p.place(6, Piece::new(Color::Black, animal::DOG));
+        let plies = [(42, 43), (6, 5), (43, 42), (5, 6)];
+        for (from, to) in plies {
+            p.make(Move::new(from, to));
+        }
+        // Back at the start, its second occurrence, as the root of a search:
+        // seen once before the root is not yet a draw...
+        let root = p.history_len();
+        assert!(p.is_repetition(), "two-fold calls it a draw");
+        assert!(!p.is_search_repetition(root, root));
+        // ...but walking the same cycle again inside the search is.
+        for (from, to) in plies {
+            p.make(Move::new(from, to));
+        }
+        assert!(p.is_search_repetition(root, root), "a cycle on the search path");
+        // As a root itself, the same position has now been seen twice before.
+        let later = p.history_len();
+        assert!(p.is_search_repetition(later, later), "the third occurrence");
+        // Inside a null-move subtree only the path past the null counts.
+        assert!(!p.is_search_repetition(later, later + 1));
     }
 
     #[test]

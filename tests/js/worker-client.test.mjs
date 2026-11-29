@@ -82,8 +82,8 @@ test('progress messages are forwarded, not treated as replies', async () => {
   const init = c.init();
   const [w] = f.workers;
   w.onmessage({ data: { type: 'progress', stage: 'engine-download', loaded: 10, total: 100 } });
-  w.reply(w.sent[0].id, { title: 'Claude Jungle' });
-  assert.deepEqual(await init, { title: 'Claude Jungle' });
+  w.reply(w.sent[0].id, { title: 'Claude-Opus-5.5 · ClaudeCode' });
+  assert.deepEqual(await init, { title: 'Claude-Opus-5.5 · ClaudeCode' });
   assert.deepEqual(seen, [{ type: 'progress', stage: 'engine-download', loaded: 10, total: 100 }]);
 });
 

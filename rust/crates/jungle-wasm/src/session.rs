@@ -1,6 +1,6 @@
 //! The single game session behind the site's browser bridge.
 //!
-//! Protocol v3 (the `desktop-jungle-v1` vocabulary). `engine-python/web_api.py`
+//! Protocol v3 (the `desktop-jungle-v2` vocabulary). `engine-python/web_api.py`
 //! implements the same shapes, and both are asserted -- here by
 //! `tests/bridge.rs`, there by `tests/python/test_web_api.py`. Change both, or
 //! neither.
@@ -9,7 +9,10 @@
 //!   `"blue"` (the top player, den 3). Piece ids are signed: `+rank` red,
 //!   `-rank` blue, `0` empty; `board[row][col]` with row 0 at the top.
 //! * Results are `{side, reason}` with the brief's reasons: `den`,
-//!   `elimination`, `immobilization`, `no-capture` (a draw, `side: null`).
+//!   `elimination`, `immobilization`, and the two draws (`side: null`)
+//!   `repetition` and `no-capture`. The position carries its own repetition
+//!   keys (`make` records them, `unmake` drops them), so undo and replay
+//!   restore the count exactly.
 //! * `moves` is the history in the Arena's pair notation, `[[src, dst], ...]`
 //!   with `square = row * 7 + col`.
 //!
@@ -90,7 +93,8 @@ impl Session {
     // -- the bridge entry points ---------------------------------------
 
     /// Identity and versions. The same strings the Arena entrant's `info()`
-    /// reports, except `runtime`, which says where this build runs.
+    /// reports, except `runtime`, which says what this build is (the page
+    /// appends whether the engine runs in a worker or on the main thread).
     pub fn engine_info(&self) -> String {
         let m = metadata(Runtime::Site);
         let mut data = String::from("{");
@@ -99,6 +103,7 @@ impl Session {
             ("gameVersion", &m.game_version),
             ("model", &m.model),
             ("codeAgent", &m.code_agent),
+            ("modelPlatform", &m.model_platform),
             ("githubUrl", &m.github_url),
             ("engineVersion", &m.engine_version),
             ("runtime", &m.runtime),
@@ -396,8 +401,8 @@ impl Session {
     }
 
     /// `None` while the game continues; otherwise the `winner` object's body,
-    /// in the `desktop-jungle-v1` order: den, elimination, immobilization,
-    /// then the no-capture draw.
+    /// in the `desktop-jungle-v2` order: den, elimination, immobilization,
+    /// then the repetition and no-capture draws.
     fn winner_json(&self) -> Option<String> {
         let o = outcome(&self.pos);
         if o.status == Phase::Playing {

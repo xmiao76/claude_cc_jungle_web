@@ -1,4 +1,4 @@
-// The conformance host's referee: the desktop-jungle-v1 rules, written in
+// The conformance host's referee: the desktop-jungle-v2 rules, written in
 // JavaScript straight from jungle_prompt.md.
 //
 // Deliberately independent of the Rust engine. The entrant under test brings
@@ -8,10 +8,11 @@
 // and the Rust engine's own walks (tests/js/referee.test.mjs).
 //
 // Snapshots use the jco shapes of the WIT `snapshot` record: camelCase fields,
-// enums as strings, `option<T>` as `T | undefined`.
+// enums as strings, `option<T>` as `T | undefined`. An empty cell may also
+// arrive as `null` (a snapshot that went through JSON); both mean empty.
 
-export const RULES_ID = 'desktop-jungle-v1';
-export const RULES_DIGEST = 'a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63';
+export const RULES_ID = 'desktop-jungle-v2';
+export const RULES_DIGEST = 'a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57';
 
 export const COLS = 7;
 export const ROWS = 9;
@@ -19,6 +20,8 @@ export const CELLS = COLS * ROWS;
 export const ANIMALS = ['rat', 'cat', 'dog', 'wolf', 'leopard', 'tiger', 'lion', 'elephant'];
 export const RANK = Object.fromEntries(ANIMALS.map((a, i) => [a, i + 1]));
 export const NO_CAPTURE_PLIES = 100;
+/** The occurrence of one position that draws the game. */
+export const REPETITION_OCCURRENCES = 3;
 
 const WATER = new Set([22, 23, 25, 26, 29, 30, 32, 33, 36, 37, 39, 40]);
 const DEN = { red: 59, blue: 3 };
@@ -34,11 +37,17 @@ export const REASONS = Object.freeze({
   den: 'den',
   elimination: 'elimination',
   immobilization: 'immobilization',
+  repetition: 'repetition',
   noCapture: 'no-capture',
   timeout: 'timeout',
   trap: 'trap',
   invalidMove: 'invalid-move',
 });
+
+/** The reasons a game can end on the board, in the brief's terminal order. */
+export const BOARD_REASONS = Object.freeze([
+  REASONS.den, REASONS.elimination, REASONS.immobilization, REASONS.repetition, REASONS.noCapture,
+]);
 
 export const other = (side) => (side === 'red' ? 'blue' : 'red');
 export const isWater = (sq) => WATER.has(sq);
@@ -152,8 +161,38 @@ export function openingSnapshot(firstSide = 'red') {
   };
 }
 
+const sameCell = (a, b) => (!a && !b) || (!!a && !!b && a.owner === b.owner && a.kind === b.kind);
+const sameBoard = (a, b) => a.every((cell, i) => sameCell(cell, b[i]));
+
+/**
+ * How many times the position (`board`, `toPlay` to move) has occurred in the
+ * game, this occurrence included: the threefold rule draws at 3.
+ *
+ * Only the plies since the last capture can repeat it -- a capture leaves one
+ * piece fewer for the rest of the game -- and each of those plies captured
+ * nothing, so moving its piece back from `dst` to `src` recovers the position
+ * before it exactly. Walking the board back through them visits every earlier
+ * position that could match, the starting one included when the game has had
+ * no capture, with no replay from the opening and no starting board needed.
+ */
+export function occurrences(board, toPlay, history, noCapturePlies) {
+  const window = Math.min(noCapturePlies, history.length);
+  const cells = board.slice();
+  let side = toPlay;
+  let count = 1;
+  for (let i = history.length - 1; i >= history.length - window; i--) {
+    const { src, dst } = history[i];
+    if (!cells[dst] || cells[src]) break; // a history that does not fit the board
+    cells[src] = cells[dst];
+    cells[dst] = undefined;
+    side = other(side);
+    if (side === toPlay && sameBoard(cells, board)) count++;
+  }
+  return count;
+}
+
 /** Result after `mover` moved, in the brief's order. */
-function adjudicate(board, mover, dst, noCapturePlies) {
+function adjudicate(board, mover, dst, noCapturePlies, repeats) {
   const opponent = other(mover);
   if (dst === DEN[opponent]) return { status: 'won', winner: mover, reason: REASONS.den };
   if (!board.some((p) => p && p.owner === opponent)) {
@@ -161,6 +200,9 @@ function adjudicate(board, mover, dst, noCapturePlies) {
   }
   if (legalMovesFor(board, opponent).length === 0) {
     return { status: 'won', winner: mover, reason: REASONS.immobilization };
+  }
+  if (repeats >= REPETITION_OCCURRENCES) {
+    return { status: 'drawn', winner: undefined, reason: REASONS.repetition };
   }
   if (noCapturePlies >= NO_CAPTURE_PLIES) {
     return { status: 'drawn', winner: undefined, reason: REASONS.noCapture };
@@ -172,6 +214,7 @@ function adjudicate(board, mover, dst, noCapturePlies) {
  * The status of a bare position with `toPlay` to move, for positions that did
  * not arrive by a move (test corpora, hand-built boards). Same precedence:
  * a piece on the enemy den, a side with no pieces, no legal move, no capture.
+ * Positional only: a bare position has no history, so no repetition count.
  */
 export function positionStatus(board, toPlay, noCapturePlies) {
   for (const side of ['red', 'blue']) {
@@ -202,17 +245,20 @@ export function applyMove(snapshot, move) {
     throw new RefereeError(`illegal move ${move.src}->${move.dst}`);
   }
   const board = snapshot.board.slice();
-  const captured = board[move.dst] !== undefined;
+  const captured = !!board[move.dst];
   board[move.dst] = board[move.src];
   board[move.src] = undefined;
   const noCapturePlies = captured ? 0 : snapshot.noCapturePlies + 1;
-  const result = adjudicate(board, snapshot.toPlay, move.dst, noCapturePlies);
+  const toPlay = other(snapshot.toPlay); // terminal snapshots included
+  const history = [...snapshot.history, { src: move.src, dst: move.dst }];
+  const repeats = occurrences(board, toPlay, history, noCapturePlies);
+  const result = adjudicate(board, snapshot.toPlay, move.dst, noCapturePlies, repeats);
   return {
     rev: snapshot.rev + 1,
     board,
     firstSide: snapshot.firstSide,
-    toPlay: other(snapshot.toPlay), // terminal snapshots included
-    history: [...snapshot.history, { src: move.src, dst: move.dst }],
+    toPlay,
+    history,
     noCapturePlies,
     ...result,
   };

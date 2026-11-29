@@ -19,12 +19,15 @@ const tryRun = (cmd, args) => {
 const manifest = JSON.parse(readFileSync(join(ROOT, 'public/arena/manifest.json'), 'utf8'));
 const fixture = join(ROOT, 'public/conformance/fixture/jungle-fixture-1.0.0.wasm');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const rules = `rules/${manifest.metadata.rulesId}.json`;
+const single = join(ROOT, 'release', 'index.html');
 
 console.log('## Artifacts\n');
 console.log('| File | Bytes | SHA-256 |\n|---|---|---|');
 console.log(`| \`arena/${manifest.file}\` | ${manifest.size} | \`${manifest.sha256}\` |`);
 if (existsSync(fixture)) console.log(`| \`conformance/fixture/jungle-fixture-1.0.0.wasm\` | ${readFileSync(fixture).length} | \`${sha(fixture)}\` |`);
-console.log(`| \`rules/desktop-jungle-v1.json\` (= rules-digest) | ${readFileSync(join(ROOT, 'rules/desktop-jungle-v1.json')).length} | \`${sha(join(ROOT, 'rules/desktop-jungle-v1.json'))}\` |`);
+if (existsSync(single)) console.log(`| \`release/index.html\` (single-file game) | ${readFileSync(single).length} | \`${sha(single)}\` |`);
+console.log(`| \`${rules}\` (= rules-digest) | ${readFileSync(join(ROOT, rules)).length} | \`${sha(join(ROOT, rules))}\` |`);
 console.log(`| \`wasm/jungle_wasm_bg.wasm\` (site engine) | ${readFileSync(join(ROOT, 'public/wasm/jungle_wasm_bg.wasm')).length} | \`${sha(join(ROOT, 'public/wasm/jungle_wasm_bg.wasm'))}\` |`);
 
 console.log('\n## info()\n');

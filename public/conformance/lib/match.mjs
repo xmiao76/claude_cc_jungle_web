@@ -23,6 +23,11 @@
 //     replaced by a fresh instance, as the Arena offers;
 //   * a host failure is a system error: the match stops with `error` set and
 //     no forfeit is recorded.
+//
+// Two options exist for strength matches rather than conformance runs:
+// `render: false` skips every render call, and `openingPlies` are committed by
+// the runner itself, as ordinary recorded revisions, before the seats move.
+// A conformance run uses neither.
 
 import { applyMove, forfeit, legalMoves, openingSnapshot, REASONS } from './referee.mjs';
 import { frameProblem } from './entrant.mjs';
@@ -37,6 +42,8 @@ export const DEFAULTS = Object.freeze({
   renderDeadlineMs: 2_000,
   progressSteps: [333, 667, 1000],
   maxRevisions: 5_000,
+  render: true,
+  openingPlies: [],
 });
 
 export class DeadlineError extends Error {}
@@ -110,6 +117,7 @@ export async function runMatch(opts) {
   }
 
   async function renderAll(snap, steps) {
+    if (!o.render) return;
     for (const side of ['red', 'blue']) {
       // A seat killed for a missed deadline gets a fresh instance (resync)
       // before it is asked to draw again, as on the Arena.
@@ -158,6 +166,13 @@ export async function runMatch(opts) {
 
     record(s);
     await renderAll(s, [1000]);
+
+    for (const m of o.openingPlies) {
+      if (s.status !== 'playing') break;
+      s = applyMove(s, m); // throws on an illegal ply: a host failure
+      record(s);
+      await renderAll(s, o.progressSteps);
+    }
 
     while (s.status === 'playing' && s.rev < o.maxRevisions) {
       if (o.shouldStop?.()) return { final: s, log, seats, stopped: true };

@@ -79,6 +79,13 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci
+      # The committed release/ is the release of record (built and deployed from
+      # one machine; Windows and Linux builds differ in panic paths). Check it
+      # before this job rebuilds release/ for its own tests.
+      - name: The committed release is intact and admitted
+        run: |
+          (cd release && sha256sum -c SHA256.txt)
+          npm run admission -- "release/$(node -p "require('./release/manifest.json').file")"
       - name: Build everything (site engine, Arena entrant, fixture, host, CLI)
         run: npm run build
       - name: Assemble release/ (the entrant + the one-file game)
@@ -97,7 +104,8 @@ jobs:
         run: npm run test:e2e
         env:
           JUNGLE_EDGE: "0"
-      # The release of record: this job's bytes, with their hash and manifest.
+      # This job's own Linux build of both outputs, for inspection. The release
+      # of record is the committed release/, checked above.
       - uses: actions/upload-artifact@v4
         with:
           name: claude-jungle-release

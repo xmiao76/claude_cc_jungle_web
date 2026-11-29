@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Build the whole game as ONE self-contained HTML file.
 //
-//   node tools/build-single.mjs            -> release/claude-jungle-<version>.html
+//   node tools/build-single.mjs            -> release/index.html
 //
 // Double-click the file and the game runs: no server, no network, no other
 // files. Browsers refuse to fetch neighbouring files or start workers from disk
@@ -11,7 +11,9 @@
 //     swapped for tools/single/resources-embedded.js;
 //   * the stylesheet, with the caption font as a data URI;
 //   * the engine worker as text -- wasm-bindgen glue, engine-worker.js and the
-//     engine's .wasm (base64) -- started from a blob URL;
+//     engine's .wasm (base64) -- started from a blob URL where the browser
+//     allows one, and otherwise run from the same text on the page's main
+//     thread (tools/single/resources-embedded.js);
 //   * the tiles, pieces and sounds, and the Arena entrant with its manifest, so
 //     "Download Arena .wasm" still works offline and still verifies the hash.
 //
@@ -26,20 +28,34 @@ import { isMain } from './lib/is-main.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = join(ROOT, 'public');
+/** The single-file game's name in release/: the brief's `release/index.html`. */
+export const SINGLE_FILE = 'index.html';
 
 const MIME = { '.png': 'image/png', '.wav': 'audio/wav', '.ttf': 'font/ttf', '.json': 'application/json', '.wasm': 'application/wasm' };
 const b64 = (p) => readFileSync(p).toString('base64');
 const typeOf = (p) => MIME[p.slice(p.lastIndexOf('.'))] ?? 'application/octet-stream';
 
-/** Text that will sit inside a <script> element must not close it early. */
+/**
+ * Text that will sit inside a <script> element must not close it early, nor
+ * open the HTML parser's "<!-- ... <script" escape state, which would swallow
+ * the rest of the page.
+ */
 function scriptSafe(text, what) {
   if (/<\/script/i.test(text)) throw new Error(`${what} contains "</script" and cannot be inlined`);
+  if (text.includes('<!--')) throw new Error(`${what} contains "<!--" and cannot be inlined`);
   return text;
 }
 
+/**
+ * One line ending, LF, whatever the checkout: a Windows checkout
+ * (core.autocrlf) has CRLF sources, and the committed release/index.html must
+ * rebuild to the same bytes from either.
+ */
+const lf = (text) => text.replace(/\r\n/g, '\n');
+
 export async function buildSingle({ outDir = join(ROOT, 'release') } = {}) {
   const manifest = JSON.parse(readFileSync(join(PUBLIC, 'arena', 'manifest.json'), 'utf8'));
-  const version = manifest.metadata.gameVersion;
+  const { title, gameVersion: version } = manifest.metadata;
 
   // 1. The page script, with the embedded resources module swapped in.
   const embeddedResources = join(ROOT, 'tools', 'single', 'resources-embedded.js');
@@ -95,18 +111,19 @@ export async function buildSingle({ outDir = join(ROOT, 'release') } = {}) {
     `<link rel="icon" href="data:image/png;base64,${b64(join(PUBLIC, 'assets', 'tiles', 'icon.png'))}">`);
   replace('<link rel="stylesheet" href="css/style.css">', `<style>\n${css}\n</style>`);
   replace('<script type="module" src="js/main.js"></script>', [
-    `<!-- Claude Jungle ${version}, single-file build: everything below is inlined. -->`,
+    `<!-- ${`${title} ${version}`.replace(/--/g, '- -')}, single-file build: everything below is inlined. -->`,
     `<script type="application/json" id="jungle-embed">${embedJson}</script>`,
     `<script type="text/plain" id="jungle-worker-src">${workerSource}</script>`,
     `<script>${pageScript}</script>`,
   ].join('\n  '));
 
   mkdirSync(outDir, { recursive: true });
-  const out = join(outDir, `claude-jungle-${version}.html`);
+  const out = join(outDir, SINGLE_FILE);
   for (const f of readdirSync(outDir)) {
-    // Never leave an older version beside the current one.
-    if (/^claude-jungle-.*\.html$/.test(f) && f !== `claude-jungle-${version}.html`) rmSync(join(outDir, f));
+    // The pre-4.0 versioned name: never leave one beside the current file.
+    if (/^claude-jungle-.*\.html$/.test(f)) rmSync(join(outDir, f));
   }
+  html = lf(html);
   writeFileSync(out, html);
   return { path: out, bytes: Buffer.byteLength(html), version };
 }

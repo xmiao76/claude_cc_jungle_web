@@ -143,12 +143,30 @@ class GameState:
         cur = self.board.turn_hash(self.turn)
         return cur in self._hash_history
 
+    def repetition_count(self) -> int:
+        """How many times the current position has occurred in this game, this
+        occurrence included: the ``desktop-jungle-v2`` threefold rule draws
+        when a committed move makes it 3. A position is the pieces plus the
+        side to move, which is exactly ``turn_hash``.
+
+        Game level only: search null moves push onto the same history, so the
+        search keeps its own rule (``is_repetition`` and ``_is_search_draw``).
+        This scans the whole history -- the Rust engine scans back only to the
+        last capture -- so the two are independent checks of one rule.
+        """
+        cur = self.board.turn_hash(self.turn)
+        return 1 + self._hash_history.count(cur)
+
     def is_50_move_draw(self) -> bool:
         return self._halfmove_clock >= _FIFTY_MOVE_PLIES
 
     def is_terminal(self) -> bool:
-        # desktop-jungle-v1 order: den, elimination (both in ``result``), then
-        # immobilization, then the no-capture draw.
+        # Positional: den, elimination (both in ``result``), immobilization,
+        # then the no-capture draw. The desktop-jungle-v2 threefold repetition
+        # draw needs the game's history and is adjudicated by the bridge
+        # (``web_api._winner_dict``) with ``repetition_count``; leaving it out
+        # here keeps the golden positions corpus, which has no history,
+        # reproducible.
         if self.result is not None:
             return True
         if not self.legal_moves():
@@ -168,7 +186,8 @@ class GameState:
         return None
 
     def is_draw(self) -> bool:
-        """True for explicit draw conditions (50-move; 3-fold not auto-claimed)."""
+        """True for the positional draw (the no-capture rule). The threefold
+        repetition draw is a game-level rule: see ``repetition_count``."""
         return self.is_50_move_draw() and self.result is None
 
     def copy(self) -> "GameState":

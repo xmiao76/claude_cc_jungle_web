@@ -20,7 +20,7 @@ def _step(gs: GameState, fc, fr, tc, tr) -> None:
     gs.apply_move(move)
 
 
-def test_repetition_detected_after_third_visit():
+def test_search_repetition_is_two_fold():
     gs = make_gs(
         (0, 8, Color.BLUE, Animal.LION),
         (6, 0, Color.BLACK, Animal.LION),
@@ -32,8 +32,29 @@ def test_repetition_detected_after_third_visit():
     assert not gs.is_repetition()
     _step(gs, 0, 7, 0, 8)
     _step(gs, 6, 1, 6, 0)
-    # Back to starting position with Blue to move — repetition detected.
+    # Back to starting position with Blue to move: the search's two-fold
+    # check fires on the second occurrence...
     assert gs.is_repetition()
+    # ...while the game's threefold count is only at two.
+    assert gs.repetition_count() == 2
+
+
+def test_threefold_count_reaches_three_on_the_eighth_ply():
+    gs = make_gs(
+        (0, 8, Color.BLUE, Animal.LION),
+        (6, 0, Color.BLACK, Animal.LION),
+    )
+    gs.turn = Color.BLUE
+    cycle = [(0, 8, 0, 7), (6, 0, 6, 1), (0, 7, 0, 8), (6, 1, 6, 0)]
+    counts = []
+    for ply in cycle * 2:
+        _step(gs, *ply)
+        counts.append(gs.repetition_count())
+    assert counts == [1, 1, 1, 2, 2, 2, 2, 3]
+    # A position count is the game rule, not a position property.
+    assert not gs.is_terminal()
+    gs.undo_move()
+    assert gs.repetition_count() == 2
 
 
 def test_repetition_survives_copy():

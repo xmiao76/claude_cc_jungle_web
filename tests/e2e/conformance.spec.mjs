@@ -8,6 +8,8 @@
 import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
+import { BOARD_REASONS } from '../../public/conformance/lib/referee.mjs';
+
 test('release binary passes admission and wins both colours against the fixture', async ({ page, request }) => {
   test.setTimeout(240_000);
   const manifest = await (await request.get('/arena/manifest.json')).json();
@@ -41,7 +43,7 @@ test('release binary passes admission and wins both colours against the fixture'
   expect(asBlue.blue.sha256).toBe(manifest.sha256);
   for (const r of results) {
     expect(r.status).not.toBe('forfeited');
-    expect(['den', 'elimination', 'immobilization', 'no-capture']).toContain(r.reason);
+    expect(BOARD_REASONS).toContain(r.reason);
     expect(r.everyRevisionRendered, r.renderProblem).toBe(true);
     expect(r.boardProblems).toEqual([]);
   }

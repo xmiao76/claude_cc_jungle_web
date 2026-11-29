@@ -5,8 +5,9 @@ gate for optimising move generation, `Board.make_move`/`unmake_move` and the
 rules: those changes must be behaviour-preserving, and a perft mismatch is the
 only cheap way to prove it.
 
-The counts bake in the `desktop-jungle-v1` trap rule (``rules/`` at the repo
-root): a piece in the enemy's trap has rank 0 on both sides of a capture. It
+The counts bake in the trap rule that `desktop-jungle-v1` introduced and
+`desktop-jungle-v2` keeps (``rules/`` at the repo root; v2 only adds the
+game-level repetition draw, which perft never sees): a piece in the enemy's trap has rank 0 on both sides of a capture. It
 may be taken by anything, Elephant included, and it cannot take an untrapped
 piece as it leaves. `trap_standoff` and `den_race` were re-frozen in v3.0 when
 the trapped-attacker half of that rule arrived; both engines were measured

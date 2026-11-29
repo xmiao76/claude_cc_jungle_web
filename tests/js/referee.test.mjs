@@ -8,13 +8,13 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 
 import {
-  ANIMALS, applyMove, forfeit, legalMoves, legalMovesFor, openingSnapshot,
+  ANIMALS, applyMove, forfeit, legalMoves, legalMovesFor, occurrences, openingSnapshot,
   positionStatus, replayTo, RefereeError, terrain,
 } from '../../public/conformance/lib/referee.mjs';
 
 const root = new URL('../../', import.meta.url);
 const fixtures = JSON.parse(
-  readFileSync(new URL('tests/fixtures/desktop-jungle-v1-cases.json', root), 'utf8'),
+  readFileSync(new URL('tests/fixtures/desktop-jungle-v2-cases.json', root), 'utf8'),
 );
 
 function sparse(board, quiet = 0) {
@@ -38,17 +38,23 @@ test('the brief\'s 23 legality cases', () => {
   }
 });
 
-test('the brief\'s adjudication table', () => {
-  for (const c of fixtures.adjudication.cases) {
-    const s0 = sparse(c.board, c.quietBefore);
-    const s1 = applyMove(s0, { src: c.move[0], dst: c.move[1] });
-    assert.equal(s1.noCapturePlies, c.quietAfter, c.name);
-    assert.equal(s1.history.length, 1, c.name);
-    assert.equal(s1.rev, 1, c.name);
-    assert.equal(s1.status, c.status, c.name);
-    assert.equal(s1.winner ?? null, c.winner, c.name);
-    assert.equal(s1.reason, c.reason, c.name);
-    assert.equal(s1.toPlay, 'blue', `${c.name}: to-play passes even when terminal`);
+test('the brief\'s adjudication table, repetition rows included', () => {
+  const cases = fixtures.adjudication.cases;
+  assert.ok(cases.some((c) => c.reason === 'repetition'));
+  for (const c of cases) {
+    let s = sparse(c.board, c.quietBefore);
+    c.moves.forEach(([src, dst], i) => {
+      assert.equal(s.status, 'playing', `${c.name}: over before ply ${i}`);
+      s = applyMove(s, { src, dst });
+    });
+    assert.equal(s.noCapturePlies, c.quietAfter, c.name);
+    // Every commit adds exactly one history item and one revision.
+    assert.equal(s.history.length, c.moves.length, c.name);
+    assert.equal(s.rev, c.rev, c.name);
+    assert.equal(s.status, c.status, c.name);
+    assert.equal(s.winner ?? null, c.winner, c.name);
+    assert.equal(s.reason, c.reason, c.name);
+    assert.equal(s.toPlay, c.toPlay, `${c.name}: to-play passes even when terminal`);
   }
 });
 
@@ -86,7 +92,7 @@ test('opening handshake', () => {
 });
 
 test('terrain matches the rules profile', () => {
-  const profile = JSON.parse(readFileSync(new URL('rules/desktop-jungle-v1.json', root), 'utf8'));
+  const profile = JSON.parse(readFileSync(new URL('rules/desktop-jungle-v2.json', root), 'utf8'));
   for (let sq = 0; sq < 63; sq++) {
     const t = terrain(sq);
     if (profile.water.includes(sq)) assert.equal(t.kind, 'water');
@@ -168,3 +174,51 @@ test('replay reconstructs any revision', () => {
   assert.deepEqual(replayTo('blue', s.history, s.history.length).board, s.board);
 });
 
+
+test('the repetition count equals a brute-force count over whole games', () => {
+  // Every position of the game kept as a string; the referee's backward walk
+  // must count the current one exactly the same, whatever the start, the side
+  // that moved first, the captures that cut its window or a null empty cell.
+  let seed = 12345;
+  const rand = (n) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % n;
+  };
+  const key = (board, toPlay) => toPlay + board.map((c) => (c ? c.owner[0] + c.kind : '.')).join(',');
+  let thirds = 0;
+  let afterCapture = 0;
+  for (let g = 0; g < 300; g++) {
+    let s;
+    if (g % 3 === 2) {
+      s = sparse({ 42: 'red:cat', 6: 'blue:dog', 30: 'red:rat', 16: 'blue:wolf' }, rand(90));
+      s.board = s.board.map((c) => c ?? null); // as if it came through JSON
+    } else {
+      s = openingSnapshot(g % 2 ? 'blue' : 'red');
+    }
+    const seen = new Map([[key(s.board, s.toPlay), 1]]);
+    let captured = false;
+    for (let ply = 0; ply < 160 && s.status === 'playing'; ply++) {
+      const legal = legalMoves(s);
+      const back = s.history.length >= 2 ? s.history[s.history.length - 2] : null;
+      const undo = back && legal.find((m) => m.src === back.dst && m.dst === back.src);
+      // Captures first (so windows get cut), then shuffling (so positions repeat).
+      const takes = legal.filter((x) => s.board[x.dst]);
+      let m;
+      if (ply < 40 && takes.length && rand(3) === 0) m = takes[rand(takes.length)];
+      else m = undo && rand(2) ? undo : legal[rand(legal.length)];
+      captured ||= !!s.board[m.dst];
+      s = applyMove(s, m);
+      const k = key(s.board, s.toPlay);
+      const count = (seen.get(k) ?? 0) + 1;
+      seen.set(k, count);
+      assert.equal(occurrences(s.board, s.toPlay, s.history, s.noCapturePlies), count,
+        `game ${g} ply ${ply}`);
+      if (count >= 3 && s.reason === 'repetition') {
+        thirds++;
+        if (captured) afterCapture++;
+      }
+    }
+  }
+  assert.ok(thirds > 50, `only ${thirds} repetition draws exercised`);
+  assert.ok(afterCapture > 5, `only ${afterCapture} repetitions after a capture`);
+});

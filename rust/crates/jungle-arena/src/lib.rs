@@ -97,6 +97,7 @@ mod bindings {
                 game_version: m.game_version,
                 model: m.model,
                 code_agent: m.code_agent,
+                model_platform: m.model_platform,
                 github_url: m.github_url,
                 engine_version: m.engine_version,
                 runtime: m.runtime,

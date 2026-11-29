@@ -7,14 +7,17 @@
 // so a stale cache or a broken deploy cannot hand out a file whose identity
 // differs from the one shown.
 
+// [info() field, label, shown when empty]. The platform is shown only when it
+// is set, as on the Arena; everything else always.
 const FIELDS = [
-  ['title', 'Title'],
-  ['gameVersion', 'Version'],
-  ['model', 'Model'],
-  ['codeAgent', 'Code agent'],
-  ['githubUrl', 'Source code'],
-  ['rulesId', 'Rules'],
-  ['rulesDigest', 'Rules digest'],
+  ['title', 'Title', true],
+  ['gameVersion', 'Version', true],
+  ['model', 'Model', true],
+  ['codeAgent', 'Code agent', true],
+  ['modelPlatform', 'Model platform', false],
+  ['githubUrl', 'Source code', true],
+  ['rulesId', 'Rules', true],
+  ['rulesDigest', 'Rules digest', true],
 ];
 
 import { fetchResource } from './resources.js';
@@ -88,7 +91,15 @@ export async function setupArenaPanel({ base = 'arena/' } = {}) {
 
   const dl = $('arena-meta');
   dl.replaceChildren();
-  for (const [key, label] of FIELDS) {
+  const row = (label, dd) => {
+    const wrap = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    wrap.append(dt, dd);
+    dl.append(wrap);
+  };
+  for (const [key, label, always] of FIELDS) {
+    if (!always && !(manifest.metadata[key] ?? '').trim()) continue;
     const wrap = document.createElement('div');
     const dt = document.createElement('dt');
     dt.textContent = label;
@@ -106,6 +117,12 @@ export async function setupArenaPanel({ base = 'arena/' } = {}) {
     wrap.append(dt, dd);
     dl.append(wrap);
   }
+  const file = document.createElement('dd');
+  const code = document.createElement('code');
+  code.id = 'arena-file';
+  code.textContent = manifest.file;
+  file.append(code);
+  row('File', file);
   $('arena-sha').textContent = manifest.sha256;
   const button = $('btn-download');
   button.textContent = `⬇ Download ${manifest.file} (${Math.round(manifest.size / 1024)} KB)`;

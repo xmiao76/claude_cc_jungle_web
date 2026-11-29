@@ -5,19 +5,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { metadataProblem } from '../../public/conformance/lib/admission.mjs';
+import { METADATA_FIELDS, metadataProblem, withPlatform } from '../../public/conformance/lib/admission.mjs';
 import { RULES_DIGEST, RULES_ID } from '../../public/conformance/lib/referee.mjs';
 import { GITHUB_REPO_URL, safeGithubUrl } from '../../public/js/github-url.js';
 
 const URL = 'https://github.com/xmiao76/claude_cc_jungle_web';
 
 const good = (overrides = {}) => ({
-  title: 'Claude Jungle',
-  gameVersion: '3.1.0',
-  model: 'Claude Opus 5.5',
-  codeAgent: 'Claude Code',
+  title: 'Claude-Opus-5.5 · ClaudeCode',
+  gameVersion: '4.0.0',
+  model: 'Claude-Opus-5.5',
+  codeAgent: 'ClaudeCode',
+  modelPlatform: 'official',
   githubUrl: URL,
-  engineVersion: 'jungle-search 3.0',
+  engineVersion: 'jungle-search 4.0',
   runtime: 'Rust, WebAssembly Component Model',
   rulesId: RULES_ID,
   rulesDigest: RULES_DIGEST,
@@ -28,8 +29,37 @@ test('a complete record passes', () => {
   assert.equal(metadataProblem(good()), null);
   assert.equal(metadataProblem(good({ githubUrl: `${URL}/` })), null);
   assert.equal(metadataProblem(good({ githubUrl: 'https://github.com/a/b.c_d-e' })), null);
-  // engine-version alone may be empty.
+  // engine-version and model-platform may be empty.
   assert.equal(metadataProblem(good({ engineVersion: '' })), null);
+  assert.equal(metadataProblem(good({ modelPlatform: '' })), null);
+  assert.equal(metadataProblem(good({ modelPlatform: '', engineVersion: '' })), null);
+});
+
+test('the record has the WIT\'s ten fields, in order', () => {
+  assert.deepEqual(METADATA_FIELDS, [
+    'title', 'gameVersion', 'model', 'codeAgent', 'modelPlatform', 'githubUrl', 'engineVersion', 'runtime',
+    'rulesId', 'rulesDigest',
+  ]);
+  assert.deepEqual(Object.keys(good()), METADATA_FIELDS);
+});
+
+test('a 9-field record from before model-platform is admitted as an empty platform', () => {
+  const { modelPlatform, ...legacy } = good();
+  assert.equal(metadataProblem(legacy), null);
+  assert.equal(withPlatform(legacy).modelPlatform, '');
+  assert.equal(withPlatform(good()).modelPlatform, 'official');
+  // A platform that is there must still be a string under 160 characters.
+  assert.match(metadataProblem(good({ modelPlatform: 7 })), /modelPlatform is not a string/);
+  assert.match(metadataProblem(good({ modelPlatform: 'p'.repeat(161) })), /modelPlatform is longer than 160/);
+});
+
+test('the v1 rules profile is not the v2 one', () => {
+  assert.equal(RULES_ID, 'desktop-jungle-v2');
+  assert.match(metadataProblem(good({ rulesId: 'desktop-jungle-v1' })), /rules-id/);
+  assert.match(
+    metadataProblem(good({ rulesDigest: 'a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63' })),
+    /rules-digest/,
+  );
 });
 
 test('github-url is required', () => {

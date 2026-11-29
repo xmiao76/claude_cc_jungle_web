@@ -101,12 +101,13 @@ mod tests {
     #[test]
     fn info_is_the_arena_identity() {
         let m = Adapter::info();
-        assert_eq!(m.rules_id, "desktop-jungle-v1");
+        assert_eq!(m.rules_id, "desktop-jungle-v2");
         assert_eq!(
             m.rules_digest,
-            "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63"
+            "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
         );
-        assert_eq!(m.title, "Claude Jungle");
+        assert_eq!(m.title, "Claude-Opus-5.5 · ClaudeCode");
+        assert_eq!(m.model_platform, "official");
         assert!(m.runtime.contains("Component Model"));
     }
 
@@ -186,6 +187,13 @@ mod tests {
             assert!(s.rev < 2_000, "runaway game");
         }
         assert!(matches!(s.status, Phase::Won | Phase::Drawn));
-        assert!(["den", "elimination", "immobilization", "no-capture"].contains(&s.reason.as_str()));
+        assert!([
+            "den",
+            "elimination",
+            "immobilization",
+            "repetition",
+            "no-capture"
+        ]
+        .contains(&s.reason.as_str()));
     }
 }

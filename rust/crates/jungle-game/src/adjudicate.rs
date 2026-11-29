@@ -5,7 +5,8 @@
 //! match; these exist so the standalone site, the tests and the renderer agree
 //! with it on the details the brief fixes: legal lists sorted by `(src, dst)`,
 //! the counter, `to-play` flipping even into a terminal snapshot, the terminal
-//! order (den, elimination, immobilization, no-capture) and the reason strings.
+//! order of `desktop-jungle-v2` (den, elimination, immobilization, repetition,
+//! no-capture) and the reason strings.
 
 use jungle_core::bitboard::own_den;
 use jungle_core::position::Position;
@@ -17,6 +18,7 @@ use crate::wire::{board_of, Phase, PlyMove, Snapshot, WireError};
 pub const REASON_DEN: &str = "den";
 pub const REASON_ELIMINATION: &str = "elimination";
 pub const REASON_IMMOBILIZATION: &str = "immobilization";
+pub const REASON_REPETITION: &str = "repetition";
 pub const REASON_NO_CAPTURE: &str = "no-capture";
 pub const REASON_TIMEOUT: &str = "timeout";
 pub const REASON_TRAP: &str = "trap";
@@ -50,10 +52,15 @@ impl Outcome {
     };
 }
 
-/// The result of the position just reached, in `desktop-jungle-v1` order: enemy
-/// den reached, opponent has no pieces, opponent has no legal move, then the
-/// hundredth ply without a capture. The first three are wins for the side that
-/// just moved; the last is a draw.
+/// The result of the position just reached, in `desktop-jungle-v2` order: enemy
+/// den reached, opponent has no pieces, opponent has no legal move, the
+/// position occurring for the third time, then the hundredth ply without a
+/// capture. The first three are wins for the side that just moved; the last two
+/// are draws.
+///
+/// The repetition count comes from the keys `pos` carries, so `pos` must be the
+/// game's position -- [`Snapshot::position`] or one built by `make` from it --
+/// not a bare board.
 pub fn outcome(pos: &Position) -> Outcome {
     if let Some(winner) = pos.result() {
         let loser: Color = winner.flip();
@@ -81,6 +88,13 @@ pub fn outcome(pos: &Position) -> Outcome {
             reason: REASON_IMMOBILIZATION,
         };
     }
+    if pos.repetitions() >= 3 {
+        return Outcome {
+            status: Phase::Drawn,
+            winner: None,
+            reason: REASON_REPETITION,
+        };
+    }
     if pos.is_fifty_move_draw() {
         return Outcome {
             status: Phase::Drawn,
@@ -94,6 +108,11 @@ pub fn outcome(pos: &Position) -> Outcome {
 /// Commit one legal move: the board, history, revision and counter advance
 /// once, `to-play` passes to the opponent (terminal snapshots included), and
 /// the result is adjudicated.
+///
+/// The repetition count comes from `snap`'s history (see
+/// [`Snapshot::position`]); a history that does not fit the board is ignored,
+/// and then so are the repetitions it would have shown. Snapshots this
+/// function produced always fit. The Arena's own referee owns real matches.
 pub fn apply(snap: &Snapshot, mv: PlyMove) -> Result<Snapshot, WireError> {
     if snap.status.is_terminal() {
         return Err(WireError::GameOver);
@@ -188,6 +207,29 @@ mod tests {
         });
         bare.to_play = Side::Blue;
         assert_eq!(outcome(&bare.board_position().unwrap()).reason, REASON_DEN);
+    }
+
+    #[test]
+    fn index_zero_against_itself_draws_by_repetition() {
+        // Both sides always taking legal index 0 from the opening shuttle a
+        // piece back and forth; the third occurrence comes at revision 11 with
+        // Red first and 12 with Blue first (the JS referee's match tests pin
+        // the same numbers).
+        for (first, rev) in [(Side::Red, 11), (Side::Blue, 12)] {
+            let mut s = Snapshot::opening(first);
+            while s.status == Phase::Playing {
+                let legal = legal_moves(&s.position().unwrap());
+                s = apply(&s, legal[0]).unwrap();
+            }
+            assert_eq!(
+                (s.rev, s.reason.as_str()),
+                (rev, REASON_REPETITION),
+                "{first:?}"
+            );
+            assert_eq!(s.status, Phase::Drawn);
+            assert_eq!(s.winner, None);
+            assert!(apply(&s, PlyMove::new(0, 1)).is_err(), "drawn is terminal");
+        }
     }
 
     #[test]

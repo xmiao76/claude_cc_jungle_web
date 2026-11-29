@@ -5,8 +5,9 @@
 //! so it is impossible to confuse with the real entrant on screen. The
 //! conformance host plays the release binary against it in both seats.
 //!
-//! It shares no code with the engine: only the WIT. `engine-version` is empty
-//! on purpose, the one field the Arena allows to be.
+//! It shares no code with the engine: only the WIT. `engine-version` and
+//! `model-platform` are empty on purpose: the two fields the Arena allows to
+//! be, so the conformance host exercises both.
 
 pub const WIDTH: usize = 448;
 pub const HEIGHT: usize = 576;
@@ -97,13 +98,14 @@ mod bindings {
                 title: "Jungle Conformance Fixture".into(),
                 game_version: "1.0.0".into(),
                 model: "none (fixture)".into(),
-                code_agent: "Claude Code".into(),
+                code_agent: "ClaudeCode".into(),
+                model_platform: String::new(),
                 // This repository: the fixture ships with it.
                 github_url: env!("CARGO_PKG_REPOSITORY").into(),
                 engine_version: String::new(),
                 runtime: "Rust, wasm32-unknown-unknown, WebAssembly Component Model".into(),
-                rules_id: "desktop-jungle-v1".into(),
-                rules_digest: "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63"
+                rules_id: "desktop-jungle-v2".into(),
+                rules_digest: "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
                     .into(),
             }
         }

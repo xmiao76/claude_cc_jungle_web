@@ -7,12 +7,12 @@ to hold PyProxy objects — only plain strings cross the boundary.
 The module owns a single game session (one worker == one game at a time),
 mirroring the desktop Controller's wiring of GameState + two AIPlayers.
 
-Protocol v3, in the ``desktop-jungle-v1`` vocabulary, shape for shape with the
+Protocol v3, in the ``desktop-jungle-v2`` vocabulary, shape for shape with the
 shipped Rust bridge (``rust/crates/jungle-wasm/src/session.rs``): sides are
 ``"red"`` (this engine's ``Color.BLUE``, the bottom player) and ``"blue"``
 (``Color.BLACK``, the top player); piece ids are ``+rank`` red, ``-rank`` blue;
 results are ``{"side", "reason"}`` with the reasons ``den``, ``elimination``,
-``immobilization`` and ``no-capture``. The Rust bridge adds one call this one
+``immobilization``, ``repetition`` and ``no-capture``. The Rust bridge adds one call this one
 does not have, ``aiMoveNodes`` (the Arena entrant's node-budget policy).
 """
 
@@ -40,7 +40,28 @@ AI_TIME_BUDGET_MS = {0: 1000, 1: 1000, 2: 1000}
 _WIN_REASON_DEN = "den"
 _WIN_REASON_ELIMINATION = "elimination"
 _WIN_REASON_IMMOBILIZATION = "immobilization"
+_DRAW_REASON_REPETITION = "repetition"
 _DRAW_REASON_NO_CAPTURE = "no-capture"
+
+# The identity the shipped build reports (rust/crates/jungle-game/src/
+# metadata.rs is its one source). This oracle mirrors it so the two bridges
+# answer engine_info alike; tests/python/test_web_api.py checks the mirror
+# against the committed release manifest.
+_MODEL = "Claude-Opus-5.5"
+_CODE_AGENT = "ClaudeCode"
+_MODEL_PLATFORM = "official"
+_GITHUB_URL = "https://github.com/xmiao76/claude_cc_jungle_web"
+_RULES_ID = "desktop-jungle-v2"
+_RULES_DIGEST = "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
+
+
+def compose_title(model: str, code_agent: str, platform: str) -> str:
+    """The brief's title: ``<model> · <code-agent>``, plus `` · <platform>``
+    when the platform is neither empty nor ``official``; parts trimmed."""
+    parts = [model.strip(), code_agent.strip()]
+    if platform.strip() and platform.strip() != "official":
+        parts.append(platform.strip())
+    return " · ".join(parts)
 
 # Wire side names for this engine's colours.
 _SIDE = {Color.BLUE: "red", Color.BLACK: "blue"}
@@ -100,8 +121,8 @@ def _move_dict(move: Move) -> dict:
 def _winner_dict(gs: GameState) -> dict | None:
     """Terminal result with a reason string, or None if the game continues.
 
-    The desktop-jungle-v1 order: den, elimination, immobilization, then the
-    no-capture draw.
+    The desktop-jungle-v2 order: den, elimination, immobilization, then the
+    repetition and no-capture draws.
     """
     if gs.result is not None:
         winner = gs.result.winner
@@ -116,6 +137,8 @@ def _winner_dict(gs: GameState) -> dict | None:
     if not gs.legal_moves():
         winner = Color.BLACK if gs.turn == Color.BLUE else Color.BLUE
         return {"side": _SIDE[winner], "reason": _WIN_REASON_IMMOBILIZATION}
+    if gs.repetition_count() >= 3:
+        return {"side": None, "reason": _DRAW_REASON_REPETITION}
     if gs.is_50_move_draw():
         return {"side": None, "reason": _DRAW_REASON_NO_CAPTURE}
     return None
@@ -183,15 +206,16 @@ def _state_dict(gs: GameState) -> dict:
 def engine_info() -> str:
     import sys
     return _ok({
-        "title": "Claude Jungle",
+        "title": compose_title(_MODEL, _CODE_AGENT, _MODEL_PLATFORM),
         "gameVersion": config.VERSION,
-        "model": "Claude Opus 5.5",
-        "codeAgent": "Claude Code",
-        "githubUrl": "https://github.com/xmiao76/claude_cc_jungle_web",
+        "model": _MODEL,
+        "codeAgent": _CODE_AGENT,
+        "modelPlatform": _MODEL_PLATFORM,
+        "githubUrl": _GITHUB_URL,
         "engineVersion": config.VERSION,
         "runtime": f"CPython {sys.version.split()[0]} (test oracle)",
-        "rulesId": "desktop-jungle-v1",
-        "rulesDigest": "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63",
+        "rulesId": _RULES_ID,
+        "rulesDigest": _RULES_DIGEST,
         "backend": "python",
     })
 

@@ -23,3 +23,8 @@ export function fetchResource(path, init) {
 export function createEngineWorker() {
   return new Worker('js/engine-worker.js');
 }
+
+/** Where the engine runs: always a Web Worker on the site. */
+export function engineMode() {
+  return 'worker';
+}

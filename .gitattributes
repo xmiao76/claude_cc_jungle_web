@@ -8,3 +8,7 @@ rules/*.json -text
 *.wit text eol=lf
 # Shared conformance fixtures are read by Rust, Python and JS alike.
 tests/fixtures/*.json text eol=lf
+# The committed release: byte for byte as built, whatever the checkout's line
+# endings. release/SHA256.txt (and README.md) record these files' hashes, and a
+# CRLF index.html on Windows would no longer match them.
+release/** -text

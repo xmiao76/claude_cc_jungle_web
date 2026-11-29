@@ -7,9 +7,15 @@
 // `toolkit` is the entrant.mjs toolkit plus:
 //   componentWit(bytes)   -> the component's WIT text
 // and the options:
-//   reference             -> { wit, types, imports, exports } from a component
-//                            built from wit/jungle.wit alone (referenceContract());
-//                            without it check 4 fails closed
+//   references            -> the contracts check 4 accepts, each
+//                            { contract, wit, types, imports, exports } from a
+//                            component built from a WIT alone
+//                            (referenceContract()): the current
+//                            wit/jungle.wit and, as the Arena still admits
+//                            them, binaries built against the 9-field metadata
+//                            record (wit/legacy/jungle-9-field.wit). The report
+//                            names the one that matched; without any, check 4
+//                            fails closed. (`reference` alone is one of them.)
 //   makeSeat(entrant)     -> a seat (see match.mjs) for checks 6 and 7. The
 //                            browser host passes Worker seats, so a looping
 //                            entrant is terminated at its deadline instead of
@@ -33,18 +39,30 @@ export const MAX_FIELD = 160;
 export const METADATA_LIMIT_MS = 20_000;
 
 // WIT order.
-const METADATA_FIELDS = [
-  'title', 'gameVersion', 'model', 'codeAgent', 'githubUrl', 'engineVersion', 'runtime', 'rulesId', 'rulesDigest',
+export const METADATA_FIELDS = [
+  'title', 'gameVersion', 'model', 'codeAgent', 'modelPlatform', 'githubUrl', 'engineVersion', 'runtime',
+  'rulesId', 'rulesDigest',
 ];
+/** The fields check 6 lets be empty. */
+export const OPTIONAL_FIELDS = new Set(['engineVersion', 'modelPlatform']);
+/** The contract names `referenceContract` labels a reference with. */
+export const CONTRACT_CURRENT = 'current';
+export const CONTRACT_LEGACY = 'legacy-9-field';
 
 const now = () => (globalThis.performance ?? Date).now();
 
-/** Build the contract reference: a component made from the WIT alone. */
-export async function referenceContract(toolkit, witSource) {
+/** A component made from a WIT alone: it has the contract and traps on any call. */
+export async function dummyComponent(toolkit, witSource) {
   const core = await toolkit.componentEmbed({ dummy: true, witSource, world: 'competitor' });
-  const component = await toolkit.componentNew(core);
+  return toolkit.componentNew(core);
+}
+
+/** Build a contract reference: a component made from the WIT alone. */
+export async function referenceContract(toolkit, witSource, contract = CONTRACT_CURRENT) {
+  const component = await dummyComponent(toolkit, witSource);
   const entrant = await transpileEntrant(component, toolkit, { name: 'entrant' });
   return {
+    contract,
     wit: normalizeWit(await toolkit.componentWit(component)),
     types: interfaceTypes(entrant),
     imports: entrant.imports,
@@ -60,25 +78,38 @@ export function normalizeWit(text) {
 const INVISIBLE = new RegExp('[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]', 'u');
 const INVISIBLE_ALL = new RegExp(INVISIBLE.source, 'gu');
 
-const stripInvisible = (v) => v.replace(INVISIBLE_ALL, '');
+/** A string as the Arena displays it: control and invisible formatting characters removed. */
+export const stripInvisible = (v) => v.replace(INVISIBLE_ALL, '');
+
+/**
+ * The record as the Arena reads it: a binary built against the 9-field
+ * metadata record has no `modelPlatform`, which counts as empty.
+ */
+export function withPlatform(meta) {
+  if (typeof meta !== 'object' || meta === null || 'modelPlatform' in meta) return meta;
+  return { ...meta, modelPlatform: '' };
+}
 
 /**
  * Check #6's verdict on an `info()` record: the first problem, or `null`.
  *
  * Judged both ways, the stricter reading of the brief and the Arena's own
- * loader: every field but `engine-version` non-empty once control and
- * invisible characters are stripped and the ends trimmed, and at most 160
- * characters as sent. The rules identity is compared on the raw strings, and
- * `github-url` must be a GitHub repository URL (../../js/github-url.js).
+ * loader: every field but `engine-version` and `model-platform` non-empty once
+ * control and invisible characters are stripped and the ends trimmed, and at
+ * most 160 characters as sent. A 9-field record (no `model-platform`) is
+ * judged as having an empty one. The rules identity is compared on the raw
+ * strings, and `github-url` must be a GitHub repository URL
+ * (../../js/github-url.js).
  */
-export function metadataProblem(meta) {
-  if (typeof meta !== 'object' || meta === null) return 'info() did not return a metadata record';
+export function metadataProblem(record) {
+  if (typeof record !== 'object' || record === null) return 'info() did not return a metadata record';
+  const meta = withPlatform(record);
   if (meta.rulesId !== RULES_ID) return `rules-id ${JSON.stringify(meta.rulesId)}`;
   if (meta.rulesDigest !== RULES_DIGEST) return `rules-digest ${JSON.stringify(meta.rulesDigest)}`;
   for (const field of METADATA_FIELDS) {
     const v = meta[field];
     if (typeof v !== 'string') return `${field} is not a string`;
-    if (stripInvisible(v).trim().length === 0 && field !== 'engineVersion') {
+    if (stripInvisible(v).trim().length === 0 && !OPTIONAL_FIELDS.has(field)) {
       return `${field} is empty${v.length ? ' once invisible characters and spaces are stripped' : ''}`;
     }
     if ([...v].length > MAX_FIELD) return `${field} is longer than ${MAX_FIELD}`;
@@ -89,9 +120,29 @@ export function metadataProblem(meta) {
   return null;
 }
 
-export async function admit(bytes, toolkit, { reference, log = () => {}, makeSeat = inProcessSeat } = {}) {
+/** How a transpiled entrant differs from one reference contract, or null. */
+function contractProblem(entrant, ref) {
+  const imports = JSON.stringify(entrant.imports);
+  if (imports !== JSON.stringify(ref.imports)) {
+    return `imports ${imports}, expected ${JSON.stringify(ref.imports)}`;
+  }
+  const exports = JSON.stringify(entrant.exports);
+  if (exports !== JSON.stringify(ref.exports)) {
+    return `exports ${exports}, expected ${JSON.stringify(ref.exports)}`;
+  }
+  const types = interfaceTypes(entrant);
+  for (const path of new Set([...Object.keys(types), ...Object.keys(ref.types)])) {
+    if (types[path] !== ref.types[path]) return `interface types differ in ${path}`;
+  }
+  return null;
+}
+
+export async function admit(bytes, toolkit, {
+  references, reference, log = () => {}, makeSeat = inProcessSeat,
+} = {}) {
+  const refs = references ?? (reference ? [reference] : []);
   const checks = [];
-  const report = { ok: false, checks, metadata: null, sha256: null, wit: null, failed: null };
+  const report = { ok: false, checks, metadata: null, sha256: null, wit: null, contract: null, failed: null };
   const pass = (n, name, detail = '') => { checks.push({ n, name, ok: true, detail }); log(`#${n} ${name}: pass ${detail}`); };
   const fail = (n, name, reason) => {
     checks.push({ n, name, ok: false, detail: reason });
@@ -126,8 +177,11 @@ export async function admit(bytes, toolkit, { reference, log = () => {}, makeSea
     return fail(4, 'contract', `cannot read the component's WIT: ${e.message ?? e}`);
   }
   report.wit = wit;
-  if (!reference) return fail(4, 'contract', 'no reference contract to compare with');
-  if (wit !== reference.wit) {
+  if (!refs.length) return fail(4, 'contract', 'no reference contract to compare with');
+  // The world text names the interfaces only, so it is the same for every
+  // accepted contract; the expanded types below tell them apart.
+  const candidates = refs.filter((r) => r.wit === wit);
+  if (!candidates.length) {
     return fail(4, 'contract', `world differs from wit/jungle.wit:\n${wit}`);
   }
 
@@ -141,22 +195,12 @@ export async function admit(bytes, toolkit, { reference, log = () => {}, makeSea
   }
   const transpileMs = now() - t0;
   {
-    const imports = JSON.stringify(entrant.imports);
-    if (imports !== JSON.stringify(reference.imports)) {
-      return fail(4, 'contract', `imports ${imports}, expected ${JSON.stringify(reference.imports)}`);
-    }
-    const exports = JSON.stringify(entrant.exports);
-    if (exports !== JSON.stringify(reference.exports)) {
-      return fail(4, 'contract', `exports ${exports}, expected ${JSON.stringify(reference.exports)}`);
-    }
-    const types = interfaceTypes(entrant);
-    for (const path of new Set([...Object.keys(types), ...Object.keys(reference.types)])) {
-      if (types[path] !== reference.types[path]) {
-        return fail(4, 'contract', `interface types differ in ${path}`);
-      }
-    }
+    const problems = candidates.map((ref) => contractProblem(entrant, ref));
+    const i = problems.indexOf(null);
+    if (i < 0) return fail(4, 'contract', problems[0]);
+    report.contract = candidates[i].contract ?? CONTRACT_CURRENT;
   }
-  pass(4, 'contract', 'imports display, exports game, types equal');
+  pass(4, 'contract', `imports display, exports game, types equal (${report.contract})`);
   if (transpileMs > TRANSPILE_LIMIT_MS) {
     return fail(5, 'transpilation', `took ${Math.round(transpileMs)} ms`);
   }
@@ -177,9 +221,10 @@ export async function admit(bytes, toolkit, { reference, log = () => {}, makeSea
       seat?.kill();
     }
   }
-  report.metadata = meta;
+  report.metadata = withPlatform(meta);
   const problem = metadataProblem(meta);
   if (problem) return fail(6, 'metadata', problem);
+  meta = report.metadata;
   for (const field of METADATA_FIELDS) {
     if (stripInvisible(meta[field]) !== meta[field]) log(`note: ${field} contains characters the Arena strips for display`);
   }

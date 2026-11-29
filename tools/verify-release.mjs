@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Verify the release file from the terminal, the way the Arena will use it.
 //
-//   npm run verify                      the entrant in release/
+//   npm run verify                      the entrant in release/ (its manifest)
 //   npm run verify -- path/to/file.wasm any other entrant
 //
-//   1. The Arena's admission checklist, all 7 checks, in order.
+//   1. The Arena's admission checklist, all 7 checks, in order. Our own
+//      release must match the current contract, not just the legacy one.
 //   2. Determinism: the same question in two fresh instances, and again after
 //      renders, gets the same answer.
 //   3. Three full matches refereed by the JavaScript referee -- as Red vs the
@@ -19,12 +20,15 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { referenceContracts } from './lib/contracts.mjs';
 import { isMain } from './lib/is-main.mjs';
 import { nodeToolkit } from './lib/node-toolkit.mjs';
-import { admit, referenceContract } from '../public/conformance/lib/admission.mjs';
+import { admit, CONTRACT_CURRENT } from '../public/conformance/lib/admission.mjs';
 import { transpileEntrant } from '../public/conformance/lib/entrant.mjs';
 import { everyRevisionRendered, runMatch } from '../public/conformance/lib/match.mjs';
-import { legalMoves, openingSnapshot, applyMove } from '../public/conformance/lib/referee.mjs';
+import {
+  applyMove, BOARD_REASONS, legalMoves, openingSnapshot,
+} from '../public/conformance/lib/referee.mjs';
 import { inProcessSeat } from '../public/conformance/lib/seat-inprocess.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,14 +41,18 @@ const ok = (s) => paint('32', s);
 const bad = (s) => paint('31', s);
 const dim = (s) => paint('2', s);
 
+/** The release entrant, as release/manifest.json names it. */
 export function defaultEntrant() {
   const dir = join(ROOT, 'release');
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => /^jungle-.*\.wasm$/.test(f)) : [];
-  if (files.length !== 1) return null;
-  return join(dir, files[0]);
+  const manifest = join(dir, 'manifest.json');
+  if (!existsSync(manifest)) return null;
+  const { file } = JSON.parse(readFileSync(manifest, 'utf8'));
+  const wasm = readdirSync(dir).filter((f) => f.endsWith('.wasm'));
+  if (!file || !wasm.includes(file) || wasm.length !== 1) return null;
+  return join(dir, file);
 }
 
-export async function verify(file, { log = console.log } = {}) {
+export async function verify(file, { log = console.log, requireCurrent = false } = {}) {
   let failures = 0;
   const check = (pass, label, detail = '') => {
     log(`  ${pass ? ok('PASS') : bad('FAIL')}  ${label}${detail ? dim(`  ${detail}`) : ''}`);
@@ -58,15 +66,19 @@ export async function verify(file, { log = console.log } = {}) {
 
   // 1. Admission
   log('\nArena admission checklist');
-  const reference = await referenceContract(toolkit, readFileSync(join(ROOT, 'wit', 'jungle.wit'), 'utf8'));
-  const report = await admit(bytes, toolkit, { reference });
+  const references = await referenceContracts(toolkit, ROOT);
+  const report = await admit(bytes, toolkit, { references });
   for (const c of report.checks) check(c.ok, `#${c.n} ${c.name}`, c.detail);
   if (!report.ok) {
     log(bad(`\nREJECTED at #${report.failed.n} ${report.failed.name}: ${report.failed.reason}`));
     return { ok: false, report };
   }
+  if (requireCurrent) {
+    check(report.contract === CONTRACT_CURRENT, 'built against wit/jungle.wit', report.contract);
+  }
   const meta = report.metadata;
-  log(dim(`  ${meta.title} ${meta.gameVersion} · ${meta.model} · ${meta.codeAgent}`));
+  log(dim(`  ${meta.title} ${meta.gameVersion} · model ${meta.model} · agent ${meta.codeAgent}`
+    + ` · platform ${meta.modelPlatform || '(none)'}`));
   log(dim(`  sha256 ${report.sha256}`));
 
   // 2. Determinism
@@ -109,8 +121,7 @@ export async function verify(file, { log = console.log } = {}) {
     const f = r.final;
     const rendered = everyRevisionRendered(r);
     const slowest = Math.max(0, ...r.log.moveTimes.red, ...r.log.moveTimes.blue);
-    const refereeResult = ['won', 'drawn'].includes(f.status)
-      && ['den', 'elimination', 'immobilization', 'no-capture'].includes(f.reason);
+    const refereeResult = ['won', 'drawn'].includes(f.status) && BOARD_REASONS.includes(f.reason);
     const pass = !r.error && refereeResult && rendered === null && (!mustWin || f.winner === mustWin);
     check(pass, label,
       `${f.status}${f.winner ? ` ${f.winner}` : ''} by ${f.reason || r.error} at rev ${f.rev}, `
@@ -128,7 +139,7 @@ if (isMain(import.meta.url)) {
     console.error('No release file. Run `npm run release` first, or pass a .wasm path.');
     process.exit(2);
   }
-  verify(file).then((r) => process.exit(r.ok ? 0 : 1)).catch((e) => {
+  verify(file, { requireCurrent: !process.argv[2] }).then((r) => process.exit(r.ok ? 0 : 1)).catch((e) => {
     console.error(bad(String(e?.stack ?? e)));
     process.exit(1);
   });

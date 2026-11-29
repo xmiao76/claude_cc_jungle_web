@@ -220,6 +220,56 @@ fn terminal_and_forfeit_snapshots_show_a_result() {
 }
 
 #[test]
+fn a_repetition_draw_shows_its_banner() {
+    // Both sides taking index 0 draw by repetition at revision 11.
+    let mut s = Snapshot::opening(Side::Red);
+    while s.status == Phase::Playing {
+        let legal = legal_moves(&s.position().unwrap());
+        s = apply(&s, legal[0]).unwrap();
+    }
+    assert_eq!(s.reason, REASON_REPETITION);
+    let mut r = Renderer::new();
+    let f = r.render(&s, false, 1000).to_vec();
+    assert_contract(&f);
+    let mut playing = s.clone();
+    playing.status = Phase::Playing;
+    playing.reason.clear();
+    assert_ne!(f, r.render(&playing, false, 1000).to_vec());
+    assert_contract(r.render(&s, true, 1000));
+}
+
+#[test]
+fn the_footer_carries_the_title_and_fits_the_banner() {
+    let line = footer(4_294_967_295);
+    let expected = format!(
+        "{} {} · rev 4294967295",
+        jungle_game::metadata::title(),
+        jungle_game::metadata::GAME_VERSION
+    );
+    assert_eq!(line.as_str(), expected);
+    let width = text_width(&FONT_LABEL, line.as_str());
+    assert!(
+        width <= WIDTH as i32 - 16,
+        "{width} px is wider than the banner"
+    );
+    // Every character of the footer has a glyph: nothing silently vanishes.
+    for ch in line.as_str().chars() {
+        assert!(glyph(&FONT_LABEL, ch).is_some(), "no glyph for {ch:?}");
+    }
+}
+
+#[test]
+fn reason_lines_are_sanitized_whole_characters() {
+    assert_eq!(sanitized("a\u{7}b\u{202e}·c").as_str(), "ab·c");
+    // 63 ASCII bytes then a two-byte dot: the dot does not fit and is dropped
+    // whole instead of corrupting the line.
+    let long = format!("{}·", "x".repeat(63));
+    assert_eq!(sanitized(&long).as_str(), "x".repeat(63));
+    let reason = sanitized("forfeit: the opponent chose an invalid move");
+    assert!(text_width(&FONT_LABEL, reason.as_str()) <= WIDTH as i32 - 16);
+}
+
+#[test]
 fn malformed_snapshots_render_instead_of_trapping() {
     let mut r = Renderer::new();
     let mut s = Snapshot::opening(Side::Red);

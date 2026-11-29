@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  GameController, MOVE_TIME_LIMIT_MS, REPLY_RESERVE_MS, describeResult,
+  GameController, MOVE_TIME_LIMIT_MS, REASON_TEXT, REPLY_RESERVE_MS, describeResult,
 } from '../../public/js/game-controller.js';
 import { CancelledError } from '../../public/js/worker-client.js';
 
@@ -239,6 +239,14 @@ test('describeResult covers draws, both sides and every reason', () => {
   assert.equal(describeResult(s('red', 'elimination'), 'hva', 'red').title, 'You win!');
   assert.equal(describeResult(s('blue', 'immobilization'), 'ava', 'red').title, 'Blue wins');
   assert.equal(describeResult({ winner: null }, 'hva', 'red'), null);
+  // Both desktop-jungle-v2 draws read as sentences, never as wire words.
+  assert.deepEqual(describeResult(s(null, 'repetition'), 'hva', 'red'),
+    { title: 'Draw', sub: 'the same position occurred three times' });
+  assert.deepEqual(describeResult(s(null, 'no-capture'), 'ava', 'red'),
+    { title: 'Draw', sub: '100 plies without a capture' });
+  for (const reason of ['den', 'elimination', 'immobilization', 'repetition', 'no-capture']) {
+    assert.ok(REASON_TEXT[reason], `no text for ${reason}`);
+  }
 });
 
 // -- regressions from review ------------------------------------------------

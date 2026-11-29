@@ -7,7 +7,13 @@
 //   ?speed=0     render only progress 1000
 
 import * as jco from './vendor/jco/dist/jco.js';
-import { admit, referenceContract } from './lib/admission.mjs';
+import {
+  admit, CONTRACT_CURRENT, CONTRACT_LEGACY, referenceContract, stripInvisible,
+} from './lib/admission.mjs';
+
+/** An uploaded entrant's own string, as the Arena would display it. */
+const shown = (v) => stripInvisible(String(v ?? ''));
+const label = (meta) => `${shown(meta.title)} ${shown(meta.gameVersion)}`;
 import {
   EntrantError, SeatTerminatedError, everyRevisionRendered, runMatch, timed,
 } from './lib/match.mjs';
@@ -118,28 +124,41 @@ function showAdmission(which, report) {
       const dt = document.createElement('dt');
       dt.textContent = k;
       const dd = document.createElement('dd');
-      dd.textContent = v || '(empty)';
+      dd.textContent = shown(v) || '(empty)';
       dl.append(dt, dd);
     }
   }
 }
 
 let kit;
-let reference;
+let references;
+
+/** The contracts check 4 accepts: the current WIT and the 9-field legacy one. */
+async function loadReferences() {
+  const wit = async (url) => {
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    return r.text();
+  };
+  return [
+    await referenceContract(kit, await wit('../arena/jungle.wit'), CONTRACT_CURRENT),
+    await referenceContract(kit, await wit('../arena/jungle-9-field.wit'), CONTRACT_LEGACY),
+  ];
+}
 
 async function loadEntrant(which, bytes, name) {
   $(`${which}-source`).textContent = `${name} - ${bytes.length.toLocaleString()} bytes - checking...`;
   kit ??= await toolkit();
-  reference ??= await referenceContract(kit, await (await fetch('../arena/jungle.wit')).text());
+  references ??= await loadReferences();
   const report = await admit(bytes, kit, {
-    reference,
+    references,
     makeSeat: async (entrant) => workerSeat(entrant),
     log: (l) => log(`[${which.toUpperCase()}] ${l}`),
   });
   showAdmission(which, report);
   const entry = { bytes, name, report, entrant: report.entrant ?? null };
   $(`${which}-source`).textContent = report.ok
-    ? `${name} - ${report.metadata.title} ${report.metadata.gameVersion} - sha256 ${report.sha256}`
+    ? `${name} - ${label(report.metadata)} - sha256 ${report.sha256}`
     : `${name} - rejected at #${report.failed.n} ${report.failed.name}: ${report.failed.reason}`;
   state[which] = entry;
   refreshButtons();
@@ -185,8 +204,8 @@ async function playMatch(redEntry, blueEntry) {
   state.seats = null;
   const entrants = { red: redEntry.entrant, blue: blueEntry.entrant };
   const seats = { red: workerSeat(entrants.red), blue: workerSeat(entrants.blue) };
-  $('red-name').textContent = `- ${redEntry.report.metadata.title} ${redEntry.report.metadata.gameVersion}`;
-  $('blue-name').textContent = `- ${blueEntry.report.metadata.title} ${blueEntry.report.metadata.gameVersion}`;
+  $('red-name').textContent = `- ${label(redEntry.report.metadata)}`;
+  $('blue-name').textContent = `- ${label(blueEntry.report.metadata)}`;
   const s = settings();
   log(`match: red=${redEntry.name} blue=${blueEntry.name} ${JSON.stringify(s)}`);
   const result = await runMatch({

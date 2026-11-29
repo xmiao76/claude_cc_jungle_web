@@ -1,6 +1,6 @@
 //! The brief's portable conformance cases, run through the wire layer.
 //!
-//! Reads `tests/fixtures/desktop-jungle-v1-cases.json`, the one copy of the
+//! Reads `tests/fixtures/desktop-jungle-v2-cases.json`, the one copy of the
 //! expected results that the Python oracle, the JavaScript referee and the
 //! Arena component's tests also read.
 
@@ -12,7 +12,7 @@ use serde_json::Value;
 fn fixtures() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../tests/fixtures/desktop-jungle-v1-cases.json"
+        "/../../../tests/fixtures/desktop-jungle-v2-cases.json"
     );
     serde_json::from_str(&std::fs::read_to_string(path).expect("fixture file"))
         .expect("fixture json")
@@ -61,22 +61,29 @@ fn legality_cases() {
 #[test]
 fn adjudication_cases() {
     let f = fixtures();
-    for c in f["adjudication"]["cases"].as_array().unwrap() {
+    let cases = f["adjudication"]["cases"].as_array().unwrap();
+    assert!(cases.iter().any(|c| c["reason"] == "repetition"));
+    for c in cases {
         let name = c["name"].as_str().unwrap();
-        let s0 = sparse(&c["board"], c["quietBefore"].as_u64().unwrap() as u32);
-        let s1 = apply(&s0, pair(&c["move"])).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut s = sparse(&c["board"], c["quietBefore"].as_u64().unwrap() as u32);
+        let moves = c["moves"].as_array().unwrap();
+        for (i, m) in moves.iter().enumerate() {
+            assert_eq!(s.status, Phase::Playing, "{name}: over before ply {i}");
+            s = apply(&s, pair(m)).unwrap_or_else(|e| panic!("{name} ply {i}: {e}"));
+        }
         assert_eq!(
-            s1.no_capture_plies as u64,
+            s.no_capture_plies as u64,
             c["quietAfter"].as_u64().unwrap(),
             "{name}"
         );
-        assert_eq!(s1.history.len(), 1, "{name}");
-        assert_eq!(s1.rev, 1, "{name}");
-        assert_eq!(s1.status.name(), c["status"].as_str().unwrap(), "{name}");
-        assert_eq!(s1.winner.map(Side::name), c["winner"].as_str(), "{name}");
-        assert_eq!(s1.reason, c["reason"].as_str().unwrap(), "{name}");
+        // Every commit adds exactly one history item and one revision.
+        assert_eq!(s.history.len(), moves.len(), "{name}");
+        assert_eq!(s.rev as u64, c["rev"].as_u64().unwrap(), "{name}");
+        assert_eq!(s.status.name(), c["status"].as_str().unwrap(), "{name}");
+        assert_eq!(s.winner.map(Side::name), c["winner"].as_str(), "{name}");
+        assert_eq!(s.reason, c["reason"].as_str().unwrap(), "{name}");
         // to-play passes to the opponent, terminal snapshots included.
-        assert_eq!(s1.to_play, Side::Blue, "{name}");
+        assert_eq!(s.to_play.name(), c["toPlay"].as_str().unwrap(), "{name}");
     }
 }
 

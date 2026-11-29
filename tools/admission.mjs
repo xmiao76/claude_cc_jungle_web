@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Run the Jungle Arena admission checklist against any entrant file.
 //
-//   node tools/admission.mjs public/arena/jungle-claude-3.1.0.wasm
+//   node tools/admission.mjs release/claude-opus-5-5-claudecode-4.0.0.wasm
 //   npm run admission -- path/to/other-entrant.wasm
 //
 // Prints each of the seven checks the Arena's Upload page applies, in order,
@@ -12,8 +12,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { referenceContracts } from './lib/contracts.mjs';
 import { nodeToolkit } from './lib/node-toolkit.mjs';
-import { admit, referenceContract } from '../public/conformance/lib/admission.mjs';
+import { admit } from '../public/conformance/lib/admission.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const file = process.argv[2];
@@ -23,10 +24,10 @@ if (!file) {
 }
 
 const toolkit = await nodeToolkit();
-const reference = await referenceContract(toolkit, readFileSync(join(ROOT, 'wit', 'jungle.wit'), 'utf8'));
-const report = await admit(readFileSync(file), toolkit, { reference, log: (l) => console.log(l) });
+const references = await referenceContracts(toolkit, ROOT);
+const report = await admit(readFileSync(file), toolkit, { references, log: (l) => console.log(l) });
 
-if (report.wit) console.log(`\nWIT world:\n${report.wit}`);
+if (report.wit) console.log(`\nWIT world (${report.contract ?? 'no matching'} contract):\n${report.wit}`);
 if (report.metadata) {
   console.log('\ninfo():');
   for (const [k, v] of Object.entries(report.metadata)) console.log(`  ${k.padEnd(14)} ${v || '(empty)'}`);

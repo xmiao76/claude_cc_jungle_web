@@ -13,7 +13,9 @@
 //     snapshots, a direct replay seek;
 //   * cross-build parity: the binary's choices equal the native policy's
 //     (`jungle choose`), and the Rust adjudicator equals the JS referee
-//     (`jungle walk`);
+//     (`jungle walk`), repetition draws included;
+//   * the identity rules: info().title and the release filename both follow
+//     from the identity fields by the brief's rules (tools/lib/identity.mjs);
 //   * the node-budget speed requirements.
 
 import { test, before } from 'node:test';
@@ -22,14 +24,18 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { referenceContracts } from '../../tools/lib/contracts.mjs';
+import { composeTitle, releaseFileName } from '../../tools/lib/identity.mjs';
 import { nodeToolkit } from '../../tools/lib/node-toolkit.mjs';
 import { inProcessSeat } from '../../public/conformance/lib/seat-inprocess.mjs';
-import { admit, referenceContract } from '../../public/conformance/lib/admission.mjs';
+import {
+  admit, CONTRACT_CURRENT, CONTRACT_LEGACY, dummyComponent,
+} from '../../public/conformance/lib/admission.mjs';
 import {
   FRAME_BYTES, frameRecorder, instantiateEntrant, transpileEntrant,
 } from '../../public/conformance/lib/entrant.mjs';
 import {
-  ANIMALS, applyMove, forfeit, legalMoves, openingSnapshot, replayTo,
+  ANIMALS, applyMove, BOARD_REASONS, forfeit, legalMoves, openingSnapshot, replayTo,
 } from '../../public/conformance/lib/referee.mjs';
 import { everyRevisionRendered, runMatch } from '../../public/conformance/lib/match.mjs';
 
@@ -43,11 +49,13 @@ const CLI = path(`rust/target/release/jungle${process.platform === 'win32' ? '.e
 let toolkit;
 let release;
 let fixture;
+let references;
 
 before(async () => {
   toolkit = await nodeToolkit();
   release = await transpileEntrant(RELEASE, toolkit);
   fixture = await transpileEntrant(FIXTURE, toolkit);
+  references = await referenceContracts(toolkit, path('.'));
 });
 
 /** A deterministic mid-game snapshot: play `n` plies by a fixed rule. */
@@ -79,10 +87,10 @@ async function fresh(seed = 20261120, difficulty = 'medium', seat = 'red', entra
 // -- admission -----------------------------------------------------------
 
 test('admission checklist passes on the release file', async () => {
-  const reference = await referenceContract(toolkit, readFileSync(path('wit/jungle.wit'), 'utf8'));
-  const report = await admit(RELEASE, toolkit, { reference });
+  const report = await admit(RELEASE, toolkit, { references });
   assert.equal(report.failed, null, JSON.stringify(report.failed));
   assert.equal(report.ok, true);
+  assert.equal(report.contract, CONTRACT_CURRENT, 'built against wit/jungle.wit, not the legacy record');
   assert.deepEqual(report.checks.map((c) => c.n), [1, 2, 3, 4, 5, 6, 7]);
   assert.equal(report.sha256, manifest.sha256, 'manifest SHA-256 is stale');
   assert.match(report.wit, /import jungle:arena\/display@1\.0\.0;/);
@@ -93,25 +101,47 @@ test('admission checklist passes on the release file', async () => {
 });
 
 test('a core module and a foreign world are rejected', async () => {
-  const reference = await referenceContract(toolkit, readFileSync(path('wit/jungle.wit'), 'utf8'));
   const core = new Uint8Array(RELEASE);
   core.set([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00], 0);
-  assert.equal((await admit(core, toolkit, { reference })).failed.n, 2);
+  assert.equal((await admit(core, toolkit, { references })).failed.n, 2);
   const other = await toolkit.componentNew(await toolkit.componentEmbed({
     dummy: true,
     witSource: 'package x:y@1.0.0; world w { export f: func() -> u32; }',
     world: 'w',
   }));
-  assert.equal((await admit(other, toolkit, { reference })).failed.n, 4);
+  assert.equal((await admit(other, toolkit, { references })).failed.n, 4);
+});
+
+test('the 9-field metadata contract of older binaries still passes check 4', async () => {
+  // Dummy components have exactly a WIT's contract and trap on every call, so
+  // each gets through #4 and #5 and then fails at #6 on its info() call.
+  const legacy = await dummyComponent(toolkit, readFileSync(path('wit/legacy/jungle-9-field.wit'), 'utf8'));
+  const old = await admit(legacy, toolkit, { references });
+  assert.equal(old.contract, CONTRACT_LEGACY);
+  assert.equal(old.failed.n, 6, JSON.stringify(old.failed));
+  const current = await dummyComponent(toolkit, readFileSync(path('wit/jungle.wit'), 'utf8'));
+  const now = await admit(current, toolkit, { references });
+  assert.equal(now.contract, CONTRACT_CURRENT);
+  assert.equal(now.failed.n, 6, JSON.stringify(now.failed));
+  // Without the legacy reference, the 9-field record is a different contract.
+  assert.equal((await admit(legacy, toolkit, { references: references.slice(0, 1) })).failed.n, 4);
 });
 
 test('info() matches the manifest and the site', async () => {
   const { game } = await fresh();
   const info = game.info();
   assert.deepEqual(info, manifest.metadata);
-  assert.equal(info.title, 'Claude Jungle');
-  assert.equal(info.rulesId, 'desktop-jungle-v1');
-  assert.equal(info.rulesDigest, 'a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63');
+  // The identity agreed for this program, and the names the brief builds from it.
+  assert.equal(info.model, 'Claude-Opus-5.5');
+  assert.equal(info.codeAgent, 'ClaudeCode');
+  assert.equal(info.modelPlatform, 'official');
+  assert.equal(info.title, 'Claude-Opus-5.5 · ClaudeCode');
+  assert.equal(info.title, composeTitle(info));
+  assert.equal(manifest.file, releaseFileName(info));
+  assert.equal(manifest.file, `claude-opus-5-5-claudecode-${info.gameVersion}.wasm`);
+  assert.equal(info.gameVersion, JSON.parse(readFileSync(path('package.json'), 'utf8')).version);
+  assert.equal(info.rulesId, 'desktop-jungle-v2');
+  assert.equal(info.rulesDigest, 'a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57');
   // github-url: the public repository, as rust/Cargo.toml and package.json state it.
   assert.equal(info.githubUrl, 'https://github.com/xmiao76/claude_cc_jungle_web');
   assert.equal(info.githubUrl, JSON.parse(readFileSync(path('package.json'), 'utf8')).repository.url);
@@ -182,6 +212,10 @@ test('jump, capture, terminal, forfeit and seek snapshots all render one valid f
   const capture = applyMove(sparse({ 42: 'red:wolf', 43: 'blue:cat', 6: 'blue:dog' }), { src: 42, dst: 43 });
   const den = applyMove(sparse({ 2: 'red:cat', 0: 'blue:rat' }), { src: 2, dst: 3 });
   const drawn = applyMove(sparse({ 42: 'red:cat', 6: 'blue:dog' }, { quiet: 99 }), { src: 42, dst: 43 });
+  let repeated = sparse({ 42: 'red:cat', 6: 'blue:dog' });
+  for (const [src, dst] of [[42, 43], [6, 5], [43, 42], [5, 6], [42, 43], [6, 5], [43, 42], [5, 6]]) {
+    repeated = applyMove(repeated, { src, dst });
+  }
   const immobile = applyMove(sparse({ 2: 'red:dog', 7: 'red:cat', 0: 'blue:rat' }, { quiet: 99 }), { src: 2, dst: 1 });
   const game40 = midgame(40);
   const forfeited = forfeit(game40, game40.toPlay, 'timeout');
@@ -189,8 +223,9 @@ test('jump, capture, terminal, forfeit and seek snapshots all render one valid f
   assert.equal(den.status, 'won');
   assert.equal(drawn.status, 'drawn');
   assert.equal(immobile.reason, 'immobilization');
+  assert.equal(repeated.reason, 'repetition');
   const { game, rec } = await fresh();
-  for (const s of [jump, capture, den, drawn, immobile, forfeited, seek, game40]) {
+  for (const s of [jump, capture, den, drawn, repeated, immobile, forfeited, seek, game40]) {
     for (const progress of [0, 333, 667, 1000]) {
       for (const flipped of [false, true]) {
         const before = rec.frames.length;
@@ -225,7 +260,7 @@ async function match(red, blue, extra = {}) {
   const f = result.final;
   assert.notEqual(f.status, 'forfeited', `forfeit: ${result.log.forfeitDetail ?? f.reason}`);
   assert.ok(['won', 'drawn'].includes(f.status), f.status);
-  assert.ok(['den', 'elimination', 'immobilization', 'no-capture'].includes(f.reason), f.reason);
+  assert.ok(BOARD_REASONS.includes(f.reason), f.reason);
   assert.equal(everyRevisionRendered(result), null);
   assert.deepEqual(result.log.boardProblems, []);
   // Both boards saw the same official result.
@@ -299,9 +334,7 @@ test('the binary chooses exactly what the native policy chooses', async () => {
   }
 });
 
-test('the Rust adjudicator and the JS referee agree ply by ply', () => {
-  const games = cli(['walk', '40', '20261120']);
-  assert.equal(games.length, 40);
+function sameWalks(games) {
   const reasons = new Set();
   for (const g of games) {
     let s = openingSnapshot(g.firstSide);
@@ -320,5 +353,22 @@ test('the Rust adjudicator and the JS referee agree ply by ply', () => {
     assert.notEqual(s.status, 'playing');
     reasons.add(s.reason);
   }
+  return reasons;
+}
+
+test('the Rust adjudicator and the JS referee agree ply by ply', () => {
+  const games = cli(['walk', '40', '20261120']);
+  assert.equal(games.length, 40);
+  const reasons = sameWalks(games);
+  assert.ok(reasons.size >= 2, `walks only ended by ${[...reasons]}`);
+});
+
+test('they agree on repetition draws too', () => {
+  // Each side steps straight back a fifth of the time, so many games end in
+  // the threefold repetition draw -- and the rest in the other results.
+  const games = cli(['walk', '40', '20261128', '--repeat-bias', '20']);
+  assert.equal(games.length, 40);
+  const reasons = sameWalks(games);
+  assert.ok(reasons.has('repetition'), `no repetition draw among ${[...reasons]}`);
   assert.ok(reasons.size >= 2, `walks only ended by ${[...reasons]}`);
 });

@@ -9,6 +9,8 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
+import { BOARD_REASONS } from '../../public/conformance/lib/referee.mjs';
+
 async function waitForMenu(page) {
   await page.goto('/');
   await expect(page.locator('#menu-overlay')).toBeVisible({ timeout: 30_000 });
@@ -31,10 +33,24 @@ const GITHUB_URL = 'https://github.com/xmiao76/claude_cc_jungle_web';
 test('loads with progress, shows identity, and enables controls', async ({ page }) => {
   await waitForMenu(page);
   await expect(page.locator('#error-overlay')).toBeHidden();
-  await expect(page.locator('#id-model')).toHaveText('Claude Opus 5.5');
-  await expect(page.locator('#id-agent')).toHaveText('Claude Code');
-  await expect(page.locator('#id-engine')).toContainText('Claude Jungle');
+  // The identity agreed for this program, from the engine's own constants.
+  await expect(page.locator('#id-title')).toHaveText('Claude-Opus-5.5 · ClaudeCode');
+  await expect(page.locator('#game-byline')).toHaveText('Claude-Opus-5.5 · ClaudeCode');
+  await expect(page).toHaveTitle('Jungle — Claude-Opus-5.5 · ClaudeCode');
+  await expect(page.locator('#id-model')).toHaveText('Claude-Opus-5.5');
+  await expect(page.locator('#id-agent')).toHaveText('ClaudeCode');
+  await expect(page.locator('#id-platform-row')).toBeVisible();
+  await expect(page.locator('#id-platform')).toHaveText('official');
+  await expect(page.locator('#id-version')).toHaveText(/^\d+\.\d+\.\d+$/);
+  await expect(page.locator('#id-engine')).toContainText('jungle-search');
   await expect(page.locator('#id-runtime')).toContainText('WebAssembly');
+  await expect(page.locator('#id-runtime')).toContainText('in a Web Worker');
+  // The platform row shows only when there is a platform (the brief: "when
+  // non-empty"); an identity that declares none hides it.
+  await page.evaluate(() => window.__jungle.app.showIdentity({ ...window.__jungle.app.info, modelPlatform: '' }));
+  await expect(page.locator('#id-platform-row')).toBeHidden();
+  await page.evaluate(() => window.__jungle.app.showIdentity(window.__jungle.app.info));
+  await expect(page.locator('#id-platform-row')).toBeVisible();
   // The repository link: the same URL info() reports as github-url.
   await expect(page.locator('#id-github')).toHaveText(GITHUB_URL);
   await expect(page.locator('#id-github')).toHaveAttribute('href', GITHUB_URL);
@@ -188,7 +204,7 @@ test('a scripted game against the AI ends at a verified terminal position', asyn
   });
   const s = result.state;
   expect(s.terminal).toBe(true);
-  expect(['den', 'elimination', 'immobilization', 'no-capture']).toContain(s.winner.reason);
+  expect(BOARD_REASONS).toContain(s.winner.reason);
   // Verify the terminal position independently with the referee.
   const verified = await page.evaluate(async (moves) => {
     const ref = await import('/conformance/lib/referee.mjs');
@@ -215,7 +231,7 @@ test('a complete AI-vs-AI game through the UI', async ({ page }) => {
   const s = await page.evaluate(() => window.__jungle.state);
   expect(s.terminal).toBe(true);
   expect(s.firstSide).toBe('blue');
-  expect(['den', 'elimination', 'immobilization', 'no-capture']).toContain(s.winner.reason);
+  expect(BOARD_REASONS).toContain(s.winner.reason);
   await expect(page.locator('#gameover-title')).not.toBeEmpty();
 });
 
@@ -224,8 +240,12 @@ test('Download Arena .wasm saves bytes whose SHA-256 matches the manifest', asyn
   const manifest = await (await request.get('/arena/manifest.json')).json();
   await page.locator('#arena-panel summary').click();
   await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
-  await expect(page.locator('#arena-meta')).toContainText('Claude Jungle');
-  await expect(page.locator('#arena-meta')).toContainText('desktop-jungle-v1');
+  await expect(page.locator('#arena-meta')).toContainText('Claude-Opus-5.5 · ClaudeCode');
+  await expect(page.locator('#arena-meta')).toContainText('desktop-jungle-v2');
+  await expect(page.locator('#arena-meta')).toContainText('Model platform');
+  await expect(page.locator('#arena-meta')).toContainText('official');
+  await expect(page.locator('#arena-file')).toHaveText(manifest.file);
+  expect(manifest.file).toBe(`claude-opus-5-5-claudecode-${manifest.metadata.gameVersion}.wasm`);
   expect(manifest.metadata.githubUrl).toBe(GITHUB_URL);
   await expect(page.locator('#arena-meta a')).toHaveAttribute('href', GITHUB_URL);
   await expect(page.locator('#arena-meta')).toContainText(GITHUB_URL);

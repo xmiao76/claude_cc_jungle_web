@@ -2,7 +2,7 @@
 
 use jungle_core::types::Color;
 
-/// A player in the `desktop-jungle-v1` vocabulary.
+/// A player in the `desktop-jungle-v2` vocabulary.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Side {
     /// The bottom player: den 59, traps 52/58/60, moves first by default.
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn mapping_matches_the_opening_layout() {
-        // desktop-jungle-v1: red rat 48, red elephant 42, blue lion 0, dens 59/3.
+        // desktop-jungle-v2: red rat 48, red elephant 42, blue lion 0, dens 59/3.
         let p = Position::startpos();
         assert_eq!(
             p.piece_at(48),

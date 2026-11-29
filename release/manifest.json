@@ -1,17 +1,18 @@
 {
-  "file": "jungle-claude-3.1.0.wasm",
-  "size": 385760,
-  "sha256": "df630c97c698bd369ae919246972bd8704efcdfe7cee7957f3d4a9e861e3be2b",
+  "file": "claude-opus-5-5-claudecode-4.0.0.wasm",
+  "size": 393096,
+  "sha256": "4e41fead7914d473eebe6c8864713d488425667c17c7d2f896ad21935f326630",
   "metadata": {
-    "title": "Claude Jungle",
-    "gameVersion": "3.1.0",
-    "model": "Claude Opus 5.5",
-    "codeAgent": "Claude Code",
+    "title": "Claude-Opus-5.5 · ClaudeCode",
+    "gameVersion": "4.0.0",
+    "model": "Claude-Opus-5.5",
+    "codeAgent": "ClaudeCode",
+    "modelPlatform": "official",
     "githubUrl": "https://github.com/xmiao76/claude_cc_jungle_web",
-    "engineVersion": "jungle-search 3.0: alpha-beta PVS with quiescence",
+    "engineVersion": "jungle-search 4.0: alpha-beta PVS with quiescence, threefold-aware",
     "runtime": "Rust 1.94.1, wasm32-unknown-unknown, WebAssembly Component Model",
-    "rulesId": "desktop-jungle-v1",
-    "rulesDigest": "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63"
+    "rulesId": "desktop-jungle-v2",
+    "rulesDigest": "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
   },
   "world": "package root:component;\n\nworld root {\n  import jungle:arena/display@1.0.0;\n\n  export jungle:arena/game@1.0.0;\n}",
   "admission": [
@@ -19,7 +20,7 @@
       "n": 1,
       "name": "size",
       "ok": true,
-      "detail": "385760 bytes"
+      "detail": "393096 bytes"
     },
     {
       "n": 2,
@@ -31,31 +32,31 @@
       "n": 3,
       "name": "identity",
       "ok": true,
-      "detail": "df630c97c698bd369ae919246972bd8704efcdfe7cee7957f3d4a9e861e3be2b"
+      "detail": "4e41fead7914d473eebe6c8864713d488425667c17c7d2f896ad21935f326630"
     },
     {
       "n": 4,
       "name": "contract",
       "ok": true,
-      "detail": "imports display, exports game, types equal"
+      "detail": "imports display, exports game, types equal (current)"
     },
     {
       "n": 5,
       "name": "transpilation",
       "ok": true,
-      "detail": "101 ms"
+      "detail": ""
     },
     {
       "n": 6,
       "name": "metadata",
       "ok": true,
-      "detail": "Claude Jungle 3.1.0"
+      "detail": "Claude-Opus-5.5 · ClaudeCode 4.0.0"
     },
     {
       "n": 7,
       "name": "smoke test",
       "ok": true,
-      "detail": "26 ms, 448x576, 1032192 bytes"
+      "detail": "448x576, 1032192 bytes"
     }
   ],
   "arena": {

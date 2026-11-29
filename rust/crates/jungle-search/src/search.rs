@@ -163,6 +163,11 @@ pub struct Searcher {
     /// Static evaluation per ply, for the improving heuristic. `EVAL_NONE` where
     /// the node never computed one.
     static_stack: [i32; MAX_PLY],
+    /// `Position::history_len` at the root of the current `think()`, and the
+    /// same after the innermost null move on the path: the bounds of
+    /// `use_search_repetition`.
+    root_hist_len: usize,
+    null_floor: usize,
 }
 
 impl Searcher {
@@ -204,6 +209,8 @@ impl Searcher {
             root_best: None,
             root_moves_done: 0,
             static_stack: [EVAL_NONE; MAX_PLY],
+            root_hist_len: 0,
+            null_floor: 0,
         }
     }
 
@@ -299,6 +306,8 @@ impl Searcher {
         // Stale evaluations from the previous search would make `improving`
         // compare this position against an unrelated one.
         self.static_stack = [EVAL_NONE; MAX_PLY];
+        self.root_hist_len = pos.history_len();
+        self.null_floor = self.root_hist_len;
         self.start_ms = now_ms();
         self.deadline_ms = limits
             .movetime
@@ -541,15 +550,23 @@ impl Searcher {
             return 0;
         }
 
-        // Draws. Repetition is a search-side draw score, not a game rule.
-        if ply > 0 && pos.is_repetition() {
+        // Repetition. The game draws on a position's third occurrence
+        // (desktop-jungle-v2); the search scores the first repeat on its path,
+        // and by default any position the game has seen before, as that draw.
+        let repeated = if self.params.use_search_repetition {
+            pos.is_search_repetition(self.root_hist_len, self.null_floor)
+        } else {
+            pos.is_repetition()
+        };
+        if ply > 0 && repeated {
             return 0;
         }
-        // The no-capture draw is the *last* terminal check in `desktop-jungle-v1`
-        // (den, elimination, immobilization, no-capture). A den entry is always a
-        // quiet move, so it can land exactly on the hundredth ply; and a quiet
-        // move can leave the opponent without a move on that same ply. Both are
-        // wins, not draws. The extra work runs only once the clock has expired.
+        // The no-capture draw is the *last* terminal check in `desktop-jungle-v2`
+        // (den, elimination, immobilization, repetition -- scored above -- then
+        // no-capture). A den entry is always a quiet move, so it can land
+        // exactly on the hundredth ply; and a quiet move can leave the opponent
+        // without a move on that same ply. Both are wins, not draws. The extra
+        // work runs only once the clock has expired.
         if ply > 0 && pos.is_fifty_move_draw() {
             if let Some(winner) = pos.result() {
                 return if winner == pos.side_to_move() {
@@ -691,8 +708,11 @@ impl Searcher {
                 && eval >= beta
             {
                 pos.make_null();
+                // A repeat across the pass is not a claimable repetition.
+                let outer_floor = std::mem::replace(&mut self.null_floor, pos.history_len());
                 let null_score =
                     -self.negamax(pos, depth - 1 - p.nmp_reduction, -beta, -beta + 1, ply + 1, None, false);
+                self.null_floor = outer_floor;
                 pos.unmake_null();
                 if self.stopped {
                     return 0;

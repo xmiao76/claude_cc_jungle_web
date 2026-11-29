@@ -40,7 +40,8 @@ const call = (fn, ...args) => JSON.parse(api[fn](...args));
 
 const info = call('engineInfo');
 check(
-  info.ok && info.data.engineVersion && info.data.rulesId === 'desktop-jungle-v1',
+  info.ok && info.data.engineVersion && info.data.rulesId === 'desktop-jungle-v2'
+    && typeof info.data.modelPlatform === 'string',
   `engineInfo: ${info.data.title} ${info.data.gameVersion}, ${info.data.engineVersion}, backend ${info.data.backend}`
 );
 

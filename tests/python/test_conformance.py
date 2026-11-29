@@ -1,7 +1,8 @@
 """The brief's portable conformance cases, run against the Python oracle.
 
-`tests/fixtures/desktop-jungle-v1-cases.json` holds the 23 legality rows, the
-six adjudication rows and the opening handshake from `jungle_prompt.md`. The
+`tests/fixtures/desktop-jungle-v2-cases.json` holds the 23 legality rows, the
+nine adjudication rows (three of them multi-ply repetition sequences) and the
+opening handshake from `jungle_prompt.md`. The
 Rust engine (`jungle-core/tests/conformance.rs`), the JavaScript referee and the
 Arena component all run the same file, so the four implementations are held to
 one copy of the expected results rather than four transcriptions of it.
@@ -21,7 +22,7 @@ from engine.pieces import Animal, Color
 from tools.positions import make_gs
 
 FIXTURES = json.loads(
-    (Path(__file__).resolve().parents[1] / "fixtures" / "desktop-jungle-v1-cases.json")
+    (Path(__file__).resolve().parents[1] / "fixtures" / "desktop-jungle-v2-cases.json")
     .read_text(encoding="utf-8")
 )
 
@@ -67,6 +68,8 @@ def _status(gs) -> tuple[str, str | None, str]:
     if not gs.legal_moves():
         winner = Color.BLACK if gs.turn == Color.BLUE else Color.BLUE
         return "won", WIRE[winner], "immobilization"
+    if gs.repetition_count() >= 3:
+        return "drawn", None, "repetition"
     if gs.is_50_move_draw():
         return "drawn", None, "no-capture"
     return "playing", None, ""
@@ -82,9 +85,13 @@ def test_legality(case):
 @pytest.mark.parametrize("case", FIXTURES["adjudication"]["cases"], ids=lambda c: c["name"])
 def test_adjudication(case):
     gs = _position(case["board"], quiet=case["quietBefore"])
-    gs.apply_move(_move(gs, *case["move"]))
+    for i, (src, dst) in enumerate(case["moves"]):
+        assert _status(gs)[0] == "playing", f"over before ply {i}"
+        gs.apply_move(_move(gs, src, dst))
     assert gs._halfmove_clock == case["quietAfter"]
-    assert len(gs.history) == 1
+    # Every commit adds exactly one history item.
+    assert len(gs.history) == len(case["moves"]) == case["rev"]
+    assert WIRE[gs.turn] == case["toPlay"]
     assert _status(gs) == (case["status"], case["winner"], case["reason"])
 
 

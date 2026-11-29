@@ -37,6 +37,7 @@ export const REASON_TEXT = {
   den: 'reached the enemy den',
   elimination: 'captured every enemy piece',
   immobilization: 'left the opponent without a legal move',
+  repetition: 'the same position occurred three times',
   'no-capture': '100 plies without a capture',
 };
 

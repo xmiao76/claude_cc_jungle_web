@@ -2,7 +2,7 @@
 //!
 //! The vendored engine (`jungle-core`, `jungle-eval`, `jungle-search`) speaks
 //! its own vocabulary: `Color::Blue` is the bottom player and `Color::Black` the
-//! top. The Arena contract and the site's UI speak `desktop-jungle-v1`'s: `red`
+//! top. The Arena contract and the site's UI speak `desktop-jungle-v2`'s: `red`
 //! is the bottom player (den 59) and `blue` the top (den 3). This crate is where
 //! the two meet, and [`side`] is the only module allowed to translate between
 //! them -- the two enums share the numbers 0 and 1 with opposite colour names,

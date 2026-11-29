@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Claude Jungle — Dou Shou Qi</title>
+  <title>Jungle — Dou Shou Qi</title>
   <meta name="description" content="Play Jungle (Dou Shou Qi) against a strong AI, entirely in your browser, and download the same engine as a single WebAssembly file for the Jungle Arena.">
   <link rel="icon" href="assets/tiles/icon.png">
   <link rel="stylesheet" href="css/style.css">
@@ -13,7 +13,7 @@
   <!-- Loading -->
   <div id="loading-overlay" class="overlay">
     <div class="card">
-      <h1>Claude Jungle <span class="subtitle">Dou Shou Qi</span></h1>
+      <h1>Jungle <span class="subtitle">Dou Shou Qi</span></h1>
       <div class="progress" role="progressbar" aria-labelledby="loading-stage"
            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="loading-bar" class="progress-bar"></div>
@@ -25,10 +25,13 @@
   <!-- Main menu -->
   <div id="menu-overlay" class="overlay" hidden>
     <div class="card menu">
-      <h1>Claude Jungle <span class="subtitle">Dou Shou Qi</span></h1>
+      <h1>Jungle <span class="subtitle">Dou Shou Qi</span></h1>
+      <p id="id-title" class="byline">—</p>
       <dl id="identity" class="identity">
+        <div><dt>Version</dt><dd id="id-version">—</dd></div>
         <div><dt>Model</dt><dd id="id-model">—</dd></div>
         <div><dt>Code agent</dt><dd id="id-agent">—</dd></div>
+        <div id="id-platform-row" hidden><dt>Platform</dt><dd id="id-platform">—</dd></div>
         <div><dt>Engine</dt><dd id="id-engine">—</dd></div>
         <div><dt>Runtime</dt><dd id="id-runtime">—</dd></div>
         <div><dt>Source</dt><dd><a id="id-github" class="ext-link" target="_blank" rel="noopener noreferrer">—</a></dd></div>
@@ -68,8 +71,13 @@
         <div>
           <p><b>Win</b> by moving any piece into the opponent's <b>den</b> (the
           crown square), or by capturing <b>every</b> enemy piece. A player who
-          has <b>no legal move</b> on their turn loses. <b>100 plies</b> (50 moves
-          each) in a row without a capture is a <b>draw</b>.</p>
+          has <b>no legal move</b> on their turn loses.</p>
+          <p><b>Draws:</b> the game is drawn when the <b>same position occurs
+          for the third time</b> — the same pieces on the same squares, with the
+          same side to move, at any point in the game — and after <b>100
+          plies</b> (50 moves each) in a row without a capture. Shuffling back
+          and forth repeats positions: when you are ahead, vary your moves; when
+          you are behind, a repetition can save the game.</p>
           <p><b>Moving:</b> Red is at the bottom and Blue at the top; the menu
           chooses who moves first. Click one of your pieces, then a highlighted
           square: a <b>green dot</b> is a move, a <b>red ring</b> a capture, and
@@ -138,7 +146,8 @@
   <div id="game-area" hidden>
     <canvas id="board" width="448" height="576" role="img" aria-label="Jungle board"></canvas>
     <aside id="panel">
-      <h2>Claude Jungle</h2>
+      <h2>Jungle</h2>
+      <p id="game-byline" class="byline"></p>
       <p id="game-sub" class="hint"></p>
       <div id="status" aria-live="polite">
         <span id="status-spinner" class="spinner small" hidden></span>

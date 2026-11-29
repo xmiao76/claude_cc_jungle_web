@@ -1,5 +1,5 @@
 @echo off
-rem Double-click to test Claude Jungle locally on Windows.
+rem Double-click to test the game locally on Windows.
 rem Builds if needed, puts the final .wasm in release\, verifies it in this
 rem window, then opens the game and the conformance host in your browser.
 rem Close this window (or press Ctrl+C) to stop the local server.

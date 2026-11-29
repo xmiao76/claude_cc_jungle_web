@@ -16,7 +16,7 @@ jungle-eval = { path = "../jungle-eval" }
 jungle-search = { path = "../jungle-search" }
 
 [build-dependencies]
-# Build time only: proves rules/desktop-jungle-v1.json still hashes to the
+# Build time only: proves rules/desktop-jungle-v2.json still hashes to the
 # digest compiled into `info()`, so a mismatch fails the build, not a match.
 sha2 = "0.10"
 

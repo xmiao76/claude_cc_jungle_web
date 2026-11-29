@@ -1,12 +1,12 @@
 {
   "name": "claude-cc-jungle-web",
-  "version": "3.1.0",
+  "version": "4.0.0",
   "private": true,
   "repository": {
     "type": "git",
     "url": "https://github.com/xmiao76/claude_cc_jungle_web"
   },
-  "description": "Claude Jungle (Dou Shou Qi): a browser game and a single-file Jungle Arena entrant, both from one Rust engine compiled to WebAssembly",
+  "description": "Jungle (Dou Shou Qi): a browser game and a single-file Jungle Arena entrant, both from one Rust engine compiled to WebAssembly",
   "type": "module",
   "scripts": {
     "start": "node tools/play-local.mjs",

@@ -14,9 +14,12 @@
 //   3. jco-transpile's componentNew wraps it into a component.
 //   4. The full admission checklist (public/conformance/lib/admission.mjs)
 //      runs against the finished bytes, including a WIT/type comparison with
-//      a component built from wit/jungle.wit alone.
+//      a component built from wit/jungle.wit alone. Our own builds must match
+//      the current contract, not the legacy 9-field one the Arena also admits.
 //   5. Outputs: the .wasm, its .sha256, and for the release a manifest.json
-//      (info(), size, SHA-256, admission results), the WIT and host types.
+//      (info(), size, SHA-256, admission results), the WITs and host types.
+//      The release is named from its own info() by the brief's rule
+//      (tools/lib/identity.mjs): `<model>-<code-agent>[-<platform>]-<v>.wasm`.
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,17 +28,31 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { nodeToolkit } from './lib/node-toolkit.mjs';
-import { admit, referenceContract } from '../public/conformance/lib/admission.mjs';
+import { CURRENT_WIT, LEGACY_WIT, referenceContracts } from './lib/contracts.mjs';
+import { releaseFileName } from './lib/identity.mjs';
+import { admit, CONTRACT_CURRENT } from '../public/conformance/lib/admission.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RUST = join(ROOT, 'rust');
-const WIT = join(ROOT, 'wit', 'jungle.wit');
-const ENTRANT_ID = 'claude';
+const WIT = join(ROOT, CURRENT_WIT);
+/** Published beside jungle.wit, for the browser host's legacy admission. */
+export const LEGACY_WIT_NAME = 'jungle-9-field.wit';
 
 const fixture = process.argv.includes('--fixture');
 const target = fixture
-  ? { crate: 'jungle-fixture', artifact: 'jungle_fixture.wasm', dir: join(ROOT, 'public', 'conformance', 'fixture'), stem: 'jungle-fixture' }
-  : { crate: 'jungle-arena', artifact: 'jungle_arena.wasm', dir: join(ROOT, 'public', 'arena'), stem: `jungle-${ENTRANT_ID}` };
+  ? {
+    crate: 'jungle-fixture',
+    artifact: 'jungle_fixture.wasm',
+    dir: join(ROOT, 'public', 'conformance', 'fixture'),
+    // The fixture is a test opponent, not a release: a fixed name.
+    fileFor: (meta) => `jungle-fixture-${meta.gameVersion}.wasm`,
+  }
+  : {
+    crate: 'jungle-arena',
+    artifact: 'jungle_arena.wasm',
+    dir: join(ROOT, 'public', 'arena'),
+    fileFor: releaseFileName,
+  };
 
 function build() {
   const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo');
@@ -74,18 +91,20 @@ async function main() {
   await checkCoreImports(core);
   const toolkit = await nodeToolkit();
   const component = await toolkit.componentNew(core);
-  const witSource = readFileSync(WIT, 'utf8');
-  const reference = await referenceContract(toolkit, witSource);
-  const report = await admit(component, toolkit, { reference, log: (l) => console.log(`  ${l}`) });
+  const references = await referenceContracts(toolkit, ROOT);
+  const report = await admit(component, toolkit, { references, log: (l) => console.log(`  ${l}`) });
   if (!report.ok) throw new Error(`admission failed at #${report.failed.n} ${report.failed.name}: ${report.failed.reason}`);
+  if (report.contract !== CONTRACT_CURRENT) {
+    throw new Error(`built against the ${report.contract} contract, not wit/jungle.wit`);
+  }
 
   const version = report.metadata.gameVersion;
-  const file = `${target.stem}-${version}.wasm`;
+  const file = target.fileFor(report.metadata);
   mkdirSync(target.dir, { recursive: true });
-  // One version per directory: public/ is deployed as it stands, and an older
+  // One entrant per directory: public/ is deployed as it stands, and an older
   // entrant left beside the manifest would be published under a stale name.
   for (const old of readdirSync(target.dir)) {
-    if (old.startsWith(`${target.stem}-`) && /\.wasm(\.sha256)?$/.test(old) && !old.startsWith(file)) {
+    if (/\.wasm(\.sha256)?$/.test(old) && old !== file && old !== `${file}.sha256`) {
       rmSync(join(target.dir, old));
     }
   }
@@ -99,7 +118,11 @@ async function main() {
       sha256: report.sha256,
       metadata: report.metadata,
       world: report.wit,
-      admission: report.checks.map(({ n, name, ok, detail }) => ({ n, name, ok, detail })),
+      // Without the timings (#5, #7): the manifest is embedded in the
+      // single-file game, which must rebuild byte for byte.
+      admission: report.checks.map(({ n, name, ok, detail }) => ({
+        n, name, ok, detail: detail.replace(/\b\d+ ms(, )?/g, '').trim(),
+      })),
       arena: {
         upload: 'https://jungle-leaderboard.pages.dev/arena/upload/',
         play: 'https://jungle-leaderboard.pages.dev/arena/',
@@ -107,8 +130,10 @@ async function main() {
     };
     writeFileSync(join(target.dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     copyFileSync(WIT, join(target.dir, 'jungle.wit'));
+    copyFileSync(join(ROOT, LEGACY_WIT), join(target.dir, LEGACY_WIT_NAME));
     const typesDir = join(target.dir, 'types');
-    for (const [path, text] of Object.entries(reference.types)) {
+    rmSync(typesDir, { recursive: true, force: true });
+    for (const [path, text] of Object.entries(references[0].types)) {
       const out = join(typesDir, path.replace(/^interfaces\//, ''));
       mkdirSync(dirname(out), { recursive: true });
       writeFileSync(out, text);

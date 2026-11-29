@@ -1,7 +1,7 @@
 # Credits and licences for bundled assets
 
 Everything below is served by the site and, where marked, compiled into the
-Arena entrant (`arena/jungle-claude-<version>.wasm`).
+Arena entrant (`arena/<model>-<code-agent>[-<platform>]-<version>.wasm`).
 
 | Asset | Origin | Licence | In the entrant |
 |---|---|---|---|

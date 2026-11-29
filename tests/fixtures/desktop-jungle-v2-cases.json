@@ -1,0 +1,106 @@
+{
+  "_comment": "Portable conformance data from jungle_prompt.md (desktop-jungle-v2). Squares are row*7+col, origin top-left; red is the bottom side (den 59), blue the top (den 3). Shared by the Rust, Python and JavaScript test suites -- edit only to track the brief.",
+  "rulesId": "desktop-jungle-v2",
+  "rulesDigest": "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57",
+  "legality": {
+    "_comment": "[name, board, [src,dst], expectedLegal]; red to move; feed the position straight to move generation.",
+    "cases": [
+      ["lion-short", { "21": "red:lion", "0": "blue:rat" }, [21,24], true],
+      ["lion-long", { "15": "red:lion", "0": "blue:rat" }, [15,43], true],
+      ["tiger-short", { "21": "red:tiger", "0": "blue:rat" }, [21,24], true],
+      ["tiger-long", { "15": "red:tiger", "0": "blue:rat" }, [15,43], false],
+      ["jump-own-rat", { "15": "red:lion", "29": "red:rat", "0": "blue:cat" }, [15,43], false],
+      ["jump-enemy-rat", { "21": "red:tiger", "23": "blue:rat" }, [21,24], false],
+      ["jump-capture", { "21": "red:tiger", "24": "blue:dog" }, [21,24], true],
+      ["jump-stronger", { "21": "red:tiger", "24": "blue:elephant" }, [21,24], false],
+      ["rat-swims", { "21": "red:rat", "0": "blue:cat" }, [21,22], true],
+      ["cat-cannot-swim", { "21": "red:cat", "0": "blue:rat" }, [21,22], false],
+      ["water-to-land", { "22": "red:rat", "21": "blue:elephant" }, [22,21], false],
+      ["land-to-water", { "21": "red:rat", "22": "blue:rat" }, [21,22], false],
+      ["water-capture", { "22": "red:rat", "23": "blue:rat" }, [22,23], true],
+      ["rat-elephant", { "42": "red:rat", "43": "blue:elephant" }, [42,43], true],
+      ["elephant-rat", { "42": "red:elephant", "43": "blue:rat" }, [42,43], false],
+      ["equal-rank", { "42": "red:dog", "43": "blue:dog" }, [42,43], true],
+      ["trapped-elephant", { "51": "red:cat", "52": "blue:elephant" }, [51,52], true],
+      ["trapped-rat", { "51": "red:elephant", "52": "blue:rat" }, [51,52], true],
+      ["trapped-attacker", { "10": "red:tiger", "11": "blue:cat" }, [10,11], false],
+      ["leave-trap-empty", { "10": "red:tiger", "0": "blue:cat" }, [10,11], true],
+      ["own-den", { "58": "red:cat", "0": "blue:rat" }, [58,59], false],
+      ["enemy-den", { "2": "red:cat", "0": "blue:rat" }, [2,3], true],
+      ["friendly-occupied", { "42": "red:cat", "43": "red:elephant", "0": "blue:rat" }, [42,43], false]
+    ]
+  },
+  "adjudication": {
+    "_comment": "Apply the listed legal moves in order from the sparse position (red first, alternating), starting with quietBefore. Verify the board, the counter, the revision, the side to move and the result. Every commit adds one history item and advances the revision once. The repetition rows count the starting position too: the third occurrence of any position (all 63 squares and the side to move) draws, checked before the no-capture limit.",
+    "cases": [
+      {"name": "den", "board": {"2": "red:cat", "0": "blue:rat"}, "moves": [[2, 3]], "quietBefore": 99, "quietAfter": 100, "rev": 1, "toPlay": "blue", "status": "won", "winner": "red", "reason": "den"},
+      {"name": "elimination", "board": {"42": "red:rat", "43": "blue:elephant"}, "moves": [[42, 43]], "quietBefore": 99, "quietAfter": 0, "rev": 1, "toPlay": "blue", "status": "won", "winner": "red", "reason": "elimination"},
+      {"name": "immobilization", "board": {"2": "red:dog", "7": "red:cat", "0": "blue:rat"}, "moves": [[2, 1]], "quietBefore": 99, "quietAfter": 100, "rev": 1, "toPlay": "blue", "status": "won", "winner": "red", "reason": "immobilization"},
+      {"name": "quiet-98", "board": {"42": "red:cat", "6": "blue:dog"}, "moves": [[42, 43]], "quietBefore": 98, "quietAfter": 99, "rev": 1, "toPlay": "blue", "status": "playing", "winner": null, "reason": ""},
+      {"name": "no-capture", "board": {"42": "red:cat", "6": "blue:dog"}, "moves": [[42, 43]], "quietBefore": 99, "quietAfter": 100, "rev": 1, "toPlay": "blue", "status": "drawn", "winner": null, "reason": "no-capture"},
+      {"name": "capture-resets", "board": {"42": "red:wolf", "43": "blue:cat", "6": "blue:dog"}, "moves": [[42, 43]], "quietBefore": 99, "quietAfter": 0, "rev": 1, "toPlay": "blue", "status": "playing", "winner": null, "reason": ""},
+      {"name": "repetition-twice", "board": {"42": "red:cat", "6": "blue:dog"}, "moves": [[42, 43], [6, 5], [43, 42], [5, 6], [42, 43], [6, 5], [43, 42]], "quietBefore": 0, "quietAfter": 7, "rev": 7, "toPlay": "blue", "status": "playing", "winner": null, "reason": ""},
+      {"name": "repetition-third", "board": {"42": "red:cat", "6": "blue:dog"}, "moves": [[42, 43], [6, 5], [43, 42], [5, 6], [42, 43], [6, 5], [43, 42], [5, 6]], "quietBefore": 0, "quietAfter": 8, "rev": 8, "toPlay": "red", "status": "drawn", "winner": null, "reason": "repetition"},
+      {"name": "repetition-before-no-capture", "board": {"42": "red:cat", "6": "blue:dog"}, "moves": [[42, 43], [6, 5], [43, 42], [5, 6], [42, 43], [6, 5], [43, 42], [5, 6]], "quietBefore": 92, "quietAfter": 100, "rev": 8, "toPlay": "red", "status": "drawn", "winner": null, "reason": "repetition"}
+    ]
+  },
+  "opening": {
+    "legalCount": 24,
+    "redFirst": {
+      "index0": [
+        42,
+        35
+      ],
+      "index23": [
+        62,
+        61
+      ]
+    },
+    "blueFirst": {
+      "index0": [
+        0,
+        1
+      ]
+    },
+    "afterRedIndex0": {
+      "rev": 1,
+      "empty": [
+        42
+      ],
+      "occupied": {
+        "35": "red:elephant"
+      },
+      "noCapturePlies": 1,
+      "history": [
+        [
+          42,
+          35
+        ]
+      ],
+      "toPlay": "blue",
+      "status": "playing"
+    },
+    "layout": {
+      "red": {
+        "rat": 48,
+        "cat": 50,
+        "dog": 54,
+        "wolf": 44,
+        "leopard": 46,
+        "tiger": 56,
+        "lion": 62,
+        "elephant": 42
+      },
+      "blue": {
+        "rat": 14,
+        "cat": 12,
+        "dog": 8,
+        "wolf": 18,
+        "leopard": 16,
+        "tiger": 6,
+        "lion": 0,
+        "elephant": 20
+      }
+    }
+  }
+}

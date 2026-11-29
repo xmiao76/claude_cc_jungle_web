@@ -5,7 +5,7 @@
 //
 //   1. recolor check   the committed red piece set is what the script derives
 //   2. site engine     wasm-pack -> public/wasm/ (jungle-wasm, wasm-bindgen)
-//   3. Arena entrant   public/arena/jungle-claude-<version>.wasm + manifest
+//   3. Arena entrant   public/arena/<model>-<code-agent>[-<platform>]-<version>.wasm + manifest
 //   4. fixture         public/conformance/fixture/jungle-fixture-1.0.0.wasm
 //   5. host bundle     public/conformance/vendor/jco/ (jco-transpile for browsers)
 //   6. native CLI      rust/target/release/jungle (parity tests: choose, walk)
@@ -60,4 +60,4 @@ run('arena', node, ['tools/package-component.mjs']);
 run('fixture', node, ['tools/package-component.mjs', '--fixture']);
 run('host', node, ['tools/build-conformance.mjs']);
 run('cli', 'cargo', ['build', '--release', '--locked', '-p', 'jungle-cli'], join(ROOT, 'rust'));
-console.log(`\nbuilt Claude Jungle ${pkg.version}: public/ is the site, public/arena/ the Arena entrant`);
+console.log(`\nbuilt ${pkg.version}: public/ is the site, public/arena/ the Arena entrant`);

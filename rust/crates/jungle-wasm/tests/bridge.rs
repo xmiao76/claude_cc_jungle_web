@@ -9,7 +9,7 @@
 //! says so at the point of divergence. There is exactly one such place.
 //!
 //! Protocol v3: sides are "red" (bottom, +ids) and "blue" (top, -ids); results
-//! carry the desktop-jungle-v1 reasons.
+//! carry the desktop-jungle-v2 reasons.
 
 use jungle_wasm::session::Session;
 use serde_json::Value;
@@ -74,7 +74,7 @@ fn new_game_returns_starting_state() {
     assert_eq!(st["legalMoves"].as_array().unwrap().len(), 24);
     assert_eq!(st["captured"]["red"].as_array().unwrap().len(), 0);
     assert_eq!(st["captured"]["blue"].as_array().unwrap().len(), 0);
-    // desktop-jungle-v1 layout: red elephant on 42 = (0,6), blue lion on 0.
+    // desktop-jungle-v2 layout: red elephant on 42 = (0,6), blue lion on 0.
     assert_eq!(st["board"][6][0], 8);
     assert_eq!(st["board"][0][0], -7);
 }
@@ -118,11 +118,14 @@ fn engine_info_reports_version_and_backend() {
     // interpreter now, so the field names the engine behind the protocol.
     assert_eq!(res["data"]["backend"], "rust-wasm");
     // The identity the Arena entrant's info() reports, constant for constant.
-    assert_eq!(res["data"]["title"], "Claude Jungle");
-    assert_eq!(res["data"]["rulesId"], "desktop-jungle-v1");
+    assert_eq!(res["data"]["title"], "Claude-Opus-5.5 · ClaudeCode");
+    assert_eq!(res["data"]["model"], "Claude-Opus-5.5");
+    assert_eq!(res["data"]["codeAgent"], "ClaudeCode");
+    assert_eq!(res["data"]["modelPlatform"], "official");
+    assert_eq!(res["data"]["rulesId"], "desktop-jungle-v2");
     assert_eq!(
         res["data"]["rulesDigest"],
-        "a0936f1eee833dd11107ed581dc7c5c2f72f0612d9fc7055c93a1d2fbb0c3d63"
+        "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
     );
     assert_eq!(
         res["data"]["githubUrl"],
@@ -383,7 +386,7 @@ fn replay_rejects_a_malformed_payload() {
 }
 
 // ---------------------------------------------------------------------------
-// desktop-jungle-v1 results and the Arena policy path
+// desktop-jungle-v2 results and the Arena policy path
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -418,6 +421,57 @@ fn the_hundredth_quiet_ply_draws() {
         serde_json::json!({"side": null, "reason": "no-capture"})
     );
     assert_eq!(st["terminal"], true);
+}
+
+#[test]
+fn the_third_occurrence_draws_and_undo_steps_back_out() {
+    // The brief's repetition rows: red cat 42, blue dog 6, red to move, 92
+    // quiet plies before. The eighth ply repeats the start a third time, which
+    // is checked before the hundredth quiet ply it also reaches.
+    let mut s = fresh();
+    let mut board = vec![b'.'; 63];
+    board[42] = b'B'; // red cat
+    board[6] = b'c'; // blue dog
+    s.set_position(std::str::from_utf8(&board).unwrap(), "red", 92)
+        .unwrap();
+    // 42->43, 6->5, 43->42, 5->6, twice over, as (col, row) pairs.
+    let shuffle = [(0, 6, 1, 6), (6, 0, 5, 0), (1, 6, 0, 6), (5, 0, 6, 0)];
+    let plies: Vec<_> = shuffle.iter().chain(shuffle.iter()).collect();
+    for (i, &&(fc, fr, tc, tr)) in plies.iter().enumerate() {
+        let st = state(&call(s.apply_move(fc, fr, tc, tr))).clone();
+        if i < 7 {
+            assert_eq!(st["winner"], Value::Null, "ply {i}");
+        } else {
+            assert_eq!(
+                st["winner"],
+                serde_json::json!({"side": null, "reason": "repetition"})
+            );
+            assert_eq!(st["noCapturePlies"], 100);
+            assert_eq!(st["terminal"], true);
+            assert_eq!(st["legalMoves"], serde_json::json!([]));
+        }
+    }
+    assert_eq!(
+        call(s.apply_move(0, 6, 1, 6))["ok"],
+        false,
+        "drawn is final"
+    );
+
+    // Red (the human) is to move in the drawn position: undo takes back the
+    // last two plies, and the position's repetition keys go with them.
+    let st = state(&call(s.undo_for_human("red"))).clone();
+    assert_eq!(st["plyCount"], 6);
+    assert_eq!(st["winner"], Value::Null);
+    assert_eq!(st["turn"], "red");
+    // Playing the same two plies again draws again: the keys came back.
+    assert_eq!(
+        state(&call(s.apply_move(1, 6, 0, 6)))["winner"],
+        Value::Null
+    );
+    assert_eq!(
+        state(&call(s.apply_move(5, 0, 6, 0)))["winner"],
+        serde_json::json!({"side": null, "reason": "repetition"})
+    );
 }
 
 #[test]

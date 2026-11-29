@@ -63,6 +63,8 @@ Baseline for every row is `SearchParams::default()` at the time of the run.
 | *(A/A control)* default vs default | 25k nodes | 400 | 50.0% | −0 [−23, +23] | — |
 | `Limits::exact_nodes` (v3.0, Arena only) | 3M nodes, startpos | bench ×3 | — | 2,494k vs 2,481k nps, polled vs exact: **no measurable cost** | Arena only |
 | `Limits::full_movetime` (v3.1, site Hard only) | — | — | — | inert without `movetime`, so no `--nodes` match can see it (`tests/movetime.rs` pins that); a time-management rule the brief requires, not a tuning claim | site Hard |
+| *(sanity, v2 rules)* shipped tuning vs `--b-baseline` | 8k nodes | 400 | 66.5% | **+119 [+91, +149]** | — |
+| `use_search_repetition` (v4.0, v2 rules) | 25k nodes | 2000 | 50.2% | +2 [−8, +11] | no |
 
 ### v3.0: the `desktop-jungle-v1` rules, and the Arena's node ceiling
 
@@ -115,6 +117,71 @@ answer sooner only for a forced move or a proven result. Two changes, neither a
   standalone Hard: in Chromium the opening search went from depth 15 (4.2M
   nodes) to the figures in `docs/RELEASE.md`. It is the brief's rule, so it was
   not A/B tested; nothing about the Arena entrant changed.
+
+### v4.0: the `desktop-jungle-v2` rules — threefold repetition (2026-11-28)
+
+The Arena's rules moved to `desktop-jungle-v2`: v1 plus a **draw on the third
+occurrence of a position** (the 63 squares and the side to move, counted over
+the whole game), checked after immobilization and before the no-capture limit.
+From this release on, **`jungle match` adjudicates it too**, so every row from
+here on is measured under the rules the Arena's referee applies. Rows above it
+were measured with games that could only end by den, elimination,
+immobilization or 100 quiet plies.
+
+- **Sanity under the new rules.** Shipped tuning against `--b-baseline` (every
+  optional heuristic off), 8k nodes, 400 games: +119 [+91, +149] (it was +93
+  [+64, +124] under v1). The instrument still tells a stronger engine from a
+  weaker one.
+- **`use_search_repetition`** ports the Python engine's search rule
+  (`_is_search_draw`): a repeat on the current search path scores as a draw, and
+  so does a position the game had already reached *twice* before the root (its
+  third occurrence ends the game), but a position seen only once before the root
+  does not. The default is the vendored two-fold check, which scores any
+  once-seen position as a draw. 2000 games at 25k nodes: **+2 [−8, +11]**,
+  inconclusive. Left off, so the default search is unchanged. Two-fold is the
+  more conservative rule, and with the game's history visible to the search
+  (below) it already steers clear of repetitions when ahead and toward them
+  when behind; the finer rule finds nothing measurable to add.
+- **What the search sees.** The Arena hands `choose-move` a snapshot with the
+  full move history. Since v4.0 `Snapshot::position()` rebuilds the positions
+  since the last capture by walking the board back through the quiet plies of
+  that history, instead of replaying from the opening; only those can repeat
+  the current one, and a synthetic start (a referee's sparse board) now carries
+  its keys too. For real games the search's inputs are identical, so no
+  decision changed: 987 decisions recorded from the 3.1.0 code over 329 real
+  positions, many with repeats in their history, are pinned by
+  `jungle-game/tests/choose_baseline.rs`.
+
+#### Release against the previous version (the brief's strength report)
+
+`tools/arena-match.mjs`: the exact release binaries, component against
+component through jco, refereed by the JavaScript referee under
+`desktop-jungle-v2`, `hard`, each pair from the same 6 random opening plies with
+the colours swapped. 3.1.0 is `release/jungle-claude-3.1.0.wasm` from commit
+`4bf38e8` (SHA-256 `df630c97…3e2b`).
+
+| A | B | Budget | Games | A: W / D / L | Score | Elo [95%] | Endings |
+|---|---|---|---|---|---|---|---|
+| 4.0.0 (`4e41fead…`) | 3.1.0 | 5k nodes | 400 (200 pairs) | 156 / 88 / 156 | 50.0% | 0 [0, 0] | den 312, repetition 86, no-capture 2 |
+| 4.0.0 (`4e41fead…`) | 3.1.0 | 20k nodes | 200 (100 pairs) | 47 / 106 / 47 | 50.0% | 0 [0, 0] | den 94, repetition 82, no-capture 24 |
+
+The interval is taken over pairs (a pair's two games share an opening, so
+they are not independent): every pair split exactly — one win each, or two
+draws — so there is no spread at all (counting games as independent would
+give ±30 and ±33). That is what it must be: with the flag left off, the two
+binaries choose the same move in every real position (the baseline test
+above), so they play the same games. 4.0.0's changes are the
+rules (it knows a third repetition ends the game, which the referee enforces on
+both), the identity and the release format, not its strength. 3.1.0 reports
+`desktop-jungle-v1` and is no longer admitted by the Arena, so this tool is the
+only place the two can meet.
+
+**Headroom this exposes.** Under v2, repetition ends 22% of these games at 5k
+nodes and 41% at 20k: two equal engines often settle into a cycle neither will
+leave. An engine that can tell a repeatable "equal" position from a winning
+plan — evaluation that values progress, or a small contempt for draws when
+ahead — has something to gain there that the v1 rules never offered. Untested;
+measure before shipping, as always.
 
 ### Evaluation
 

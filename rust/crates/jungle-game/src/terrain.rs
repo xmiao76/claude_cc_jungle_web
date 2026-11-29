@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn matches_the_rules_profile() {
-        // rules/desktop-jungle-v1.json
+        // rules/desktop-jungle-v2.json
         let water = [22, 23, 25, 26, 29, 30, 32, 33, 36, 37, 39, 40];
         for s in 0..63 {
             let t = terrain(s);

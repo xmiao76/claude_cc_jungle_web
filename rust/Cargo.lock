@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "jungle-arena"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "jungle-game",
  "jungle-render",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "jungle-cli"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "jungle-core",
  "jungle-eval",
@@ -274,14 +274,14 @@ dependencies = [
 
 [[package]]
 name = "jungle-core"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "flate2",
 ]
 
 [[package]]
 name = "jungle-eval"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "flate2",
  "jungle-core",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "jungle-game"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "jungle-core",
  "jungle-eval",
@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "jungle-render"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "fontdue",
  "jungle-game",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "jungle-search"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "js-sys",
  "jungle-core",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "jungle-wasm"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "console_error_panic_hook",
  "jungle-core",

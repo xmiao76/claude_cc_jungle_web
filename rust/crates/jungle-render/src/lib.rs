@@ -12,9 +12,9 @@
 
 use jungle_game::adjudicate::{
     REASON_DEN, REASON_ELIMINATION, REASON_IMMOBILIZATION, REASON_INVALID_MOVE, REASON_NO_CAPTURE,
-    REASON_TIMEOUT, REASON_TRAP,
+    REASON_REPETITION, REASON_TIMEOUT, REASON_TRAP,
 };
-use jungle_game::metadata::{GAME_VERSION, TITLE};
+use jungle_game::metadata::{title_parts, GAME_VERSION, TITLE_SEPARATOR};
 use jungle_game::wire::{PlyMove, Snapshot, WirePiece, BOARD_CELLS};
 use jungle_game::{terrain, Phase, Side, Terrain};
 
@@ -262,6 +262,7 @@ impl Renderer {
             REASON_DEN => "reached the enemy den",
             REASON_ELIMINATION => "captured every enemy piece",
             REASON_IMMOBILIZATION => "the opponent has no legal move",
+            REASON_REPETITION => "the same position, three times",
             REASON_NO_CAPTURE => "100 plies without a capture",
             REASON_TIMEOUT => "forfeit: the opponent ran out of time",
             REASON_TRAP => "forfeit: the opponent's engine trapped",
@@ -291,12 +292,17 @@ impl Renderer {
             colour,
             1.0,
         );
-        let mut line = [0u8; 64];
-        let reason = ascii_into(reason, &mut line);
-        self.text(&FONT_LABEL, reason, cx, top + 74, TEXT_FILL, 1.0);
-        let mut footer = [0u8; 64];
-        let footer = format_footer(&mut footer, rev);
-        self.text(&FONT_LABEL, footer, cx, top + 96, Rgb(170, 178, 160), 1.0);
+        let reason = sanitized(reason);
+        self.text(&FONT_LABEL, reason.as_str(), cx, top + 74, TEXT_FILL, 1.0);
+        let footer = footer(rev);
+        self.text(
+            &FONT_LABEL,
+            footer.as_str(),
+            cx,
+            top + 96,
+            Rgb(170, 178, 160),
+            1.0,
+        );
     }
 
     fn border(&mut self, colour: Rgb, width: i32) {
@@ -342,11 +348,7 @@ impl Renderer {
     /// Centred, outlined text: a dilated coverage mask in the outline colour
     /// (the site strokes its captions at ~1.5 px), then the glyphs on top.
     fn text(&mut self, font: &Font, s: &str, cx: i32, baseline: i32, fill: Rgb, alpha: f32) {
-        let width: i32 = s
-            .chars()
-            .map(|c| glyph(font, c).map_or(0, |g| g.advance))
-            .sum();
-        let x0 = cx - width / 2;
+        let x0 = cx - text_width(font, s) / 2;
         for pass in 0..2 {
             let mut pen = x0;
             for ch in s.chars() {
@@ -406,37 +408,79 @@ fn glyph(font: &Font, ch: char) -> Option<&'static assets::Glyph> {
     font.glyphs.iter().find(|g| g.ch == ch)
 }
 
-/// Printable ASCII (and the middle dot) only, truncated to the buffer: reason
-/// strings come from the host and are drawn, never trusted.
-fn ascii_into<'a>(s: &str, buf: &'a mut [u8; 64]) -> &'a str {
-    let mut n = 0;
-    for ch in s.chars() {
-        if n >= buf.len() {
-            break;
-        }
-        if (' '..='~').contains(&ch) {
-            buf[n] = ch as u8;
-            n += 1;
-        }
-    }
-    core::str::from_utf8(&buf[..n]).unwrap_or("")
+/// Whole UTF-8 characters in a fixed buffer: the banner's text, built without
+/// allocating. A character that does not fit is dropped whole, so the text is
+/// always valid and never cut through a multi-byte character such as `·`.
+pub(crate) struct Line<const N: usize> {
+    buf: [u8; N],
+    len: usize,
 }
 
-/// "Claude Jungle 3.0.0 - rev N", without allocating.
-fn format_footer(buf: &mut [u8; 64], rev: u32) -> &str {
-    let mut n = 0;
-    let mut push = |bytes: &[u8], n: &mut usize| {
-        for &b in bytes {
-            if *n < buf.len() {
-                buf[*n] = b;
-                *n += 1;
+impl<const N: usize> Line<N> {
+    const fn new() -> Self {
+        Line {
+            buf: [0; N],
+            len: 0,
+        }
+    }
+
+    /// False, and nothing written, when `ch` does not fit.
+    fn push_char(&mut self, ch: char) -> bool {
+        let n = ch.len_utf8();
+        if self.len + n > N {
+            return false;
+        }
+        ch.encode_utf8(&mut self.buf[self.len..self.len + n]);
+        self.len += n;
+        true
+    }
+
+    fn push_str(&mut self, s: &str) {
+        for ch in s.chars() {
+            if !self.push_char(ch) {
+                break;
             }
         }
-    };
-    push(TITLE.as_bytes(), &mut n);
-    push(b" ", &mut n);
-    push(GAME_VERSION.as_bytes(), &mut n);
-    push(b" - rev ", &mut n);
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+    }
+}
+
+/// The longest reason line, in bytes: it must fit the 448 px banner.
+const REASON_BYTES: usize = 64;
+
+/// Printable ASCII and the middle dot only, truncated: reason strings come from
+/// the host and are drawn, never trusted. The glyph atlas holds exactly these.
+pub(crate) fn sanitized(s: &str) -> Line<REASON_BYTES> {
+    let mut line = Line::new();
+    for ch in s
+        .chars()
+        .filter(|&c| (' '..='~').contains(&c) || c == '\u{b7}')
+    {
+        if !line.push_char(ch) {
+            break;
+        }
+    }
+    line
+}
+
+/// "<title> <version> · rev N", e.g. "Claude-Opus-5.5 · ClaudeCode 4.0.0 · rev 42",
+/// without allocating. The title is composed from the identity constants by
+/// the same rule as `info().title`.
+pub(crate) fn footer(rev: u32) -> Line<96> {
+    let mut line = Line::new();
+    for (i, part) in title_parts().into_iter().flatten().enumerate() {
+        if i > 0 {
+            line.push_str(TITLE_SEPARATOR);
+        }
+        line.push_str(part);
+    }
+    line.push_str(" ");
+    line.push_str(GAME_VERSION);
+    line.push_str(TITLE_SEPARATOR);
+    line.push_str("rev ");
     let mut digits = [0u8; 10];
     let mut d = 0;
     let mut v = rev;
@@ -448,9 +492,17 @@ fn format_footer(buf: &mut [u8; 64], rev: u32) -> &str {
             break;
         }
     }
-    digits[..d].reverse();
-    push(&digits[..d], &mut n);
-    core::str::from_utf8(&buf[..n]).unwrap_or("")
+    for &digit in digits[..d].iter().rev() {
+        line.push_char(digit as char);
+    }
+    line
+}
+
+/// The width `text` would draw `s` at, in pixels.
+pub(crate) fn text_width(font: &Font, s: &str) -> i32 {
+    s.chars()
+        .map(|c| glyph(font, c).map_or(0, |g| g.advance))
+        .sum()
 }
 
 #[cfg(test)]

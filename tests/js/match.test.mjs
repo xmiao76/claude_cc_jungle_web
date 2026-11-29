@@ -37,10 +37,36 @@ function seat({ onChoose, onRender } = {}) {
 const base = { renderDeadlineMs: 40, moveDeadlineMs: 200, progressSteps: [500, 1000], maxRevisions: 12 };
 
 test('a clean match: every revision rendered, no problems', async () => {
+  // Both seats always take index 0, which shuttles a piece back and forth: the
+  // opening position with Blue to move after Red's first move recurs at
+  // revisions 3, 7 and 11, and the third occurrence is a repetition draw.
   const r = await runMatch({ ...base, seats: { red: seat(), blue: seat() } });
-  assert.equal(r.final.rev, 12);
+  assert.equal(r.final.rev, 11);
+  assert.equal(r.final.status, 'drawn');
+  assert.equal(r.final.reason, 'repetition');
+  assert.equal(r.final.winner, undefined);
   assert.equal(r.error, undefined);
   assert.equal(everyRevisionRendered(r, base.progressSteps), null);
+});
+
+test('blue first draws by repetition one revision later', async () => {
+  const r = await runMatch({ ...base, firstSide: 'blue', seats: { red: seat(), blue: seat() } });
+  assert.equal(r.final.rev, 12);
+  assert.equal(r.final.reason, 'repetition');
+});
+
+test('strength options: no renders, and runner-played opening plies', async () => {
+  const red = seat();
+  const blue = seat();
+  const openingPlies = [{ src: 42, dst: 35 }, { src: 0, dst: 1 }];
+  const r = await runMatch({ ...base, render: false, openingPlies, seats: { red, blue } });
+  assert.equal(red.calls.render + blue.calls.render, 0);
+  assert.deepEqual(r.final.history.slice(0, 2), openingPlies);
+  // The seats only moved from revision 2 on.
+  assert.equal(red.calls.choose + blue.calls.choose, r.final.rev - 2);
+  assert.equal(r.log.snapshots[2].rev, 2);
+  const bad = await runMatch({ ...base, openingPlies: [{ src: 0, dst: 1 }], seats: { red: seat(), blue: seat() } });
+  assert.match(bad.error, /illegal move/, 'an illegal opening ply is a host failure');
 });
 
 test('a render timeout marks the board and resyncs the seat; it never forfeits', async () => {
@@ -52,13 +78,15 @@ test('a render timeout marks the board and resyncs the seat; it never forfeits',
     },
   });
   const fresh = [];
+  // Stopped at revision 10, before index-0 play repeats a position a third time.
   const r = await runMatch({
     ...base,
+    maxRevisions: 10,
     seats: { red, blue: seat() },
     resync: async (side) => { const s = seat(); fresh.push(side); return s; },
   });
   assert.equal(r.final.status, 'playing', 'the game went on');
-  assert.equal(r.final.rev, 12);
+  assert.equal(r.final.rev, 10);
   assert.deepEqual(fresh, ['red']);
   assert.equal(r.log.boardProblems.length, 1);
   assert.equal(r.log.boardProblems[0].rev, 3);
