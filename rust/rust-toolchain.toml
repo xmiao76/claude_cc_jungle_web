@@ -1,0 +1,8 @@
+# Pinned so the release component is built by a known compiler: its bytes (and
+# so its SHA-256, the Arena's identity for it) depend on it, and so does the
+# `runtime` string info() reports.
+[toolchain]
+channel = "1.94.1"
+targets = ["wasm32-unknown-unknown"]
+components = ["rustfmt", "clippy"]
+profile = "minimal"

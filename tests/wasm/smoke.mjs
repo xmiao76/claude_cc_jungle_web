@@ -40,13 +40,14 @@ const call = (fn, ...args) => JSON.parse(api[fn](...args));
 
 const info = call('engineInfo');
 check(
-  info.ok && info.data.engineVersion,
-  `engineInfo: v${info.data.engineVersion}, backend ${info.data.backend}`
+  info.ok && info.data.engineVersion && info.data.rulesId === 'desktop-jungle-v2'
+    && typeof info.data.modelPlatform === 'string',
+  `engineInfo: ${info.data.title} ${info.data.gameVersion}, ${info.data.engineVersion}, backend ${info.data.backend}`
 );
 
 // Play the opening plies at each difficulty and time the AI.
 for (const difficulty of [0, 1, 2]) {
-  const res = call('newGame', difficulty);
+  const res = call('newGame', difficulty, 'red');
   check(res.ok && res.data.state.legalMoves.length > 0, `newGame(${difficulty})`);
   const times = [];
   let state = res.data.state;
@@ -62,8 +63,8 @@ for (const difficulty of [0, 1, 2]) {
 
 // Longer game at Easy: the engine must stay consistent deep into a game.
 {
-  const res = call('newGame', 0);
-  check(res.ok, 'newGame(0) for long game');
+  const res = call('newGame', 0, 'blue');
+  check(res.ok && res.data.state.turn === 'blue', 'newGame(0, blue first) for long game');
   let state = res.data.state;
   let plies = 0;
   while (!state.terminal && plies < 120) {
@@ -73,29 +74,45 @@ for (const difficulty of [0, 1, 2]) {
     plies++;
   }
   check(plies > 10, `long game played ${plies} plies (terminal=${state.terminal}` +
-    (state.winner ? `, winner=${state.winner.color} by ${state.winner.reason})` : ')'));
+    (state.winner ? `, winner=${state.winner.side} by ${state.winner.reason})` : ')'));
 }
 
 // Bridge sanity: illegal move rejected, undo works.
 {
-  call('newGame', 0);
+  call('newGame', 0, 'red');
   check(!call('applyMove', 0, 8, 3, 3).ok, 'illegal move rejected');
   check(call('applyMove', 6, 6, 6, 5).ok, 'legal human move applied');
   check(call('aiMove').ok, 'ai reply');
-  const undo = call('undoForHuman', 0);
+  const undo = call('undoForHuman', 'red');
   check(undo.ok && undo.data.state.plyCount === 0, 'undo restores start');
 }
 
-// Hard must actually use its clock. The Python engine's Easy and Medium set a
-// time limit of 999,999 seconds and were bounded by nothing; this pins that the
-// wasm build honours a budget on every level.
+// The Arena policy path: node-budgeted and seeded, so it must repeat itself.
 {
-  call('newGame', 2);
+  const play = () => {
+    call('newGame', 1, 'red');
+    const moves = [];
+    for (let i = 0; i < 8; i++) moves.push(call('aiMoveNodes', 20_000, 20261120).data.move);
+    return JSON.stringify(moves);
+  };
+  check(play() === play(), 'aiMoveNodes is deterministic for a fixed budget and seed');
+}
+
+// Hard must actually use its clock, all of it and no more (jungle_prompt.md,
+// "AI thinking time": one second per move; the shell passes what is left of
+// it). The Python engine's Easy and Medium set a time limit of 999,999 seconds
+// and were bounded by nothing; this pins that the wasm build honours a budget.
+{
+  call('newGame', 2, 'red');
   const t = performance.now();
   const mv = call('aiMove', 500);
   const dt = performance.now() - t;
   check(mv.ok, 'hard aiMove with a 500ms budget');
-  check(dt < 2000, `hard aiMove respected its budget (${Math.round(dt)}ms for 500ms asked)`);
+  check(dt >= 480 && dt < 650, `hard aiMove spent its budget (${Math.round(dt)}ms for 500ms asked)`);
+  const t2 = performance.now();
+  call('aiMove', 5000);
+  const dt2 = performance.now() - t2;
+  check(dt2 >= 980 && dt2 < 1150, `hard aiMove stops at one second (${Math.round(dt2)}ms for 5000ms asked)`);
 }
 
 // What the browser actually gets. The engine reports its own depth and node
@@ -104,12 +121,12 @@ for (const difficulty of [0, 1, 2]) {
 // since that one ran through Pyodide and was slower again in a browser than on
 // the host.
 {
-  call('newGame', 2);
+  call('newGame', 2, 'red');
   let nodes = 0;
   let ms = 0;
   const depths = [];
   for (let ply = 0; ply < 3; ply++) {
-    const mv = call('aiMove', 2000);
+    const mv = call('aiMove', 1000); // Hard's full second
     if (!mv.ok || !mv.data.search) { check(false, 'bench ply reported no search info'); break; }
     const s = mv.data.search;
     nodes += s.nodes;

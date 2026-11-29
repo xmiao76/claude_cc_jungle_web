@@ -28,11 +28,21 @@ pub fn now_ms() -> f64 {
 /// `performance.now()` would be monotonic where this is not, but reaching it
 /// needs `web-sys` and a different global in a Worker than on the main thread,
 /// and the failure it protects against is the wall clock being stepped during the
-/// two-and-a-half seconds of a search. The search already tolerates a clock that
+/// one second of a search. The search already tolerates a clock that
 /// jumps forward: it keeps the best move from the interrupted iteration.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "js-clock"))]
 pub fn now_ms() -> f64 {
     js_sys::Date::now()
+}
+
+/// No clock at all: the Arena component's host supplies only `display`, and
+/// any other import would fail admission. Time stands still, so a `movetime`
+/// deadline is never reached; the component bounds every search with
+/// `Limits::exact_nodes` instead. Returning a constant (rather than panicking)
+/// keeps `think()` and `SearchResult::elapsed` total on this target.
+#[cfg(all(target_arch = "wasm32", not(feature = "js-clock")))]
+pub fn now_ms() -> f64 {
+    0.0
 }
 
 #[cfg(test)]

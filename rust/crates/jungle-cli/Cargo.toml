@@ -10,6 +10,10 @@ license.workspace = true
 jungle-core = { path = "../jungle-core" }
 jungle-eval = { path = "../jungle-eval" }
 jungle-search = { path = "../jungle-search" }
+jungle-game = { path = "../jungle-game" }
+# The parity subcommands (`choose`, `walk`) speak JSON with the JS tests. A
+# developer tool, never shipped.
+serde_json = "1"
 
 [[bin]]
 name = "jungle"

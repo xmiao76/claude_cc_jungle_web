@@ -1,0 +1,24 @@
+[package]
+name = "jungle-game"
+description = "Host-agnostic game layer shared by the site engine and the Arena component: sides, wire types, adjudication, move policy, metadata"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[dependencies]
+jungle-core = { path = "../jungle-core" }
+jungle-eval = { path = "../jungle-eval" }
+# No `js-clock`: this crate must build for a host with no clock (the Arena
+# component). The site build turns the feature on through jungle-wasm.
+jungle-search = { path = "../jungle-search" }
+
+[build-dependencies]
+# Build time only: proves rules/desktop-jungle-v2.json still hashes to the
+# digest compiled into `info()`, so a mismatch fails the build, not a match.
+sha2 = "0.10"
+
+[dev-dependencies]
+serde_json = "1"

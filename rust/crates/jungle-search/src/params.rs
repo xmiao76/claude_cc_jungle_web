@@ -79,6 +79,15 @@ pub struct SearchParams {
     /// Order quiet moves by what worked after the opponent's last move, as well
     /// as by plain from/to history.
     pub use_cont_history: bool,
+
+    // --- desktop-jungle-v2 ---
+    /// The Python engine's search repetition rule (`_is_search_draw`) in place
+    /// of plain two-fold: a repeat of a position on the current search path is
+    /// a draw (a cycle), and so is a position the game had already reached
+    /// twice before the root (its third occurrence ends the game); a position
+    /// seen only once before the root is not. Two-fold scores every once-seen
+    /// position as a draw, which under the threefold rule is a guess.
+    pub use_search_repetition: bool,
 }
 
 impl Default for SearchParams {
@@ -126,6 +135,7 @@ impl Default for SearchParams {
             use_lmr_log: false,    // -20 [-39,-1]; reduces too hard, too early, here
             use_capture_history: false,
             use_cont_history: false,
+            use_search_repetition: false,
         }
     }
 }
@@ -152,6 +162,7 @@ impl SearchParams {
             use_lmr_log: false,
             use_capture_history: false,
             use_cont_history: false,
+            use_search_repetition: false,
             ..SearchParams::default()
         }
     }
@@ -210,6 +221,9 @@ impl SearchParams {
                     self.use_capture_history = value.parse().map_err(|_| bad())?
                 }
                 "use_cont_history" => self.use_cont_history = value.parse().map_err(|_| bad())?,
+                "use_search_repetition" => {
+                    self.use_search_repetition = value.parse().map_err(|_| bad())?
+                }
                 other => return Err(format!("unknown parameter {other:?}")),
             }
         }

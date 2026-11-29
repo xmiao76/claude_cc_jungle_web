@@ -2,7 +2,8 @@
 // All engine coordinates are unflipped; flipping happens only in the
 // board->pixel mapping (mirrors the desktop renderer's contract).
 
-import { COLS, ROWS, boardToPixel, pieceAnimal, pieceColor } from './coords.js';
+import { ANIMALS, COLS, ROWS, SIDES, boardToPixel, pieceAnimal, pieceSide } from './coords.js';
+import { assetUrl } from './resources.js';
 
 const MOVE_ANIM_MS = 220;      // same feel as the desktop renderer
 const CAPTURE_FLASH_MS = 300;
@@ -14,8 +15,8 @@ export const TERRAIN = (() => {
   for (const [c, r] of [[1, 3], [2, 3], [1, 4], [2, 4], [1, 5], [2, 5],
                         [4, 3], [5, 3], [4, 4], [5, 4], [4, 5], [5, 5]]) t[r][c] = 1;
   for (const [c, r] of [[2, 0], [4, 0], [3, 1], [2, 8], [4, 8], [3, 7]]) t[r][c] = 2;
-  t[0][3] = 3;   // Black den (top)
-  t[8][3] = 3;   // Blue den (bottom)
+  t[0][3] = 3;   // Blue's den (top, square 3)
+  t[8][3] = 3;   // Red's den (bottom, square 59)
   return t;
 })();
 
@@ -155,12 +156,12 @@ export class BoardRenderer {
   _drawPiece(pid, px, py) {
     const { ctx, cellSize: cs } = this;
     const animal = pieceAnimal(pid);
-    const img = this.assets.pieces[`${animal}_${pieceColor(pid)}`];
+    const img = this.assets.pieces[`${animal}_${pieceSide(pid)}`];
     const pad = cs * 0.08;
     if (img) {
       ctx.drawImage(img, px + pad, py + pad, cs - pad * 2, cs - pad * 2);
     } else {
-      ctx.fillStyle = pid > 0 ? '#3c78dc' : '#282828';
+      ctx.fillStyle = pid > 0 ? '#d64234' : '#3a78dc';
       ctx.beginPath();
       ctx.arc(px + cs / 2, py + cs / 2, cs * 0.4, 0, Math.PI * 2);
       ctx.fill();
@@ -174,12 +175,13 @@ export class BoardRenderer {
   }
 
   // Small animal-name caption at the bottom of the cell, outlined so it
-  // reads on both blue and black piece art at any cell size.
+  // reads on both red and blue piece art at any cell size. Same face as the
+  // Arena entrant's frames (Atkinson Hyperlegible Bold, bundled).
   _drawPieceLabel(animal, px, py) {
     const { ctx, cellSize: cs } = this;
     const name = animal[0].toUpperCase() + animal.slice(1);
     const fontPx = Math.max(8, Math.round(cs * 0.16));
-    ctx.font = `600 ${fontPx}px "Segoe UI", system-ui, sans-serif`;
+    ctx.font = `700 ${fontPx}px "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.lineJoin = 'round';
@@ -202,22 +204,30 @@ export class BoardRenderer {
 }
 
 // Load every image asset up front; missing files fall back to shapes.
-export async function loadAssets() {
+/**
+ * Load every tile and piece image. `onProgress(loaded, total)` fires per file,
+ * for the loading screen. A missing image resolves to null and is drawn with a
+ * fallback shape rather than failing the boot.
+ */
+export async function loadAssets(onProgress = () => {}) {
   const tiles = {};
   const pieces = {};
+  const jobs = [
+    ...TILE_NAMES.map((n) => [`assets/tiles/${n}.png`, (img) => { tiles[n] = img; }]),
+    ...ANIMALS.flatMap((animal) => SIDES.map((side) => [
+      `assets/pieces/${animal}_${side}.png`, (img) => { pieces[`${animal}_${side}`] = img; },
+    ])),
+  ];
+  let loaded = 0;
   const load = (url) => new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
-    img.src = url;
+    img.src = assetUrl(url);
   });
-  await Promise.all([
-    ...TILE_NAMES.map(async (n) => { tiles[n] = await load(`assets/tiles/${n}.png`); }),
-    ...['rat', 'cat', 'dog', 'wolf', 'leopard', 'tiger', 'lion', 'elephant'].flatMap(
-      (animal) => ['blue', 'black'].map(async (color) => {
-        pieces[`${animal}_${color}`] = await load(`assets/pieces/${animal}_${color}.png`);
-      })
-    ),
-  ]);
+  await Promise.all(jobs.map(async ([url, store]) => {
+    store(await load(url));
+    onProgress(++loaded, jobs.length);
+  }));
   return { tiles, pieces };
 }

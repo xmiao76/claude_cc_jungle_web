@@ -325,7 +325,10 @@ class AIPlayer:
         A single pre-root occurrence no longer poisons the line.
         """
         if state.is_50_move_draw():
-            return True
+            # desktop-jungle-v1: den, elimination and immobilization all outrank
+            # the no-capture draw, so a decided or move-less position on the
+            # hundredth quiet ply is not a draw. Runs only once the clock expires.
+            return state.result is None and bool(state.legal_moves())
         if not self.cfg.use_search_repetition:
             return state.is_repetition()
         h = state.board.turn_hash(state.turn)

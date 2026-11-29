@@ -1,188 +1,286 @@
-# Jungle (Dou Shou Qi) — Web Edition
+# Jungle — Dou Shou Qi in the browser, and in the Jungle Arena
 
-Play the classic **Jungle / Dou Shou Qi** board game against a strong AI, entirely
-in your browser. The engine is **Rust compiled to WebAssembly**, running in a Web
-Worker — no server, no backend, zero hosting cost on the **Cloudflare Pages free
-tier**.
+Play **Jungle / Dou Shou Qi** against a strong AI entirely in your browser, or
+download the same engine as **one WebAssembly file** and enter it in the
+[Jungle Arena](https://jungle-leaderboard.pages.dev/arena/). There it plays
+against other entrants and draws its own board. In the Arena this program is
+**Claude-Opus-5.5 · ClaudeCode**: the model that wrote it and the code agent
+that drove the model.
 
-This is the web port of the Windows desktop app in `claude_cc_jungle`, and it
-shares that project's engine: the `rust/` workspace is vendored from it, with a
-`wasm-bindgen` bridge added here. See [`rust/VENDORED.md`](rust/VENDORED.md) for
-provenance and for the two rule divergences found (and fixed) while vendoring.
+Both come from one Rust engine and one release build:
 
-The original Python engine is still in the repository, under `engine-python/`. It
-no longer plays and is no longer downloaded: it is the oracle the Rust engine is
-verified against, on 10,000 positions and by exhaustive perft.
-
-## Live demo
-
-**https://claude-jungle.pages.dev** — deployed on the Cloudflare Pages free tier.
-(The project name derives from the repo name `claude_cc_jungle_web`; DNS
-subdomains cannot contain underscores, so `claude_jungle` becomes
-`claude-jungle`.)
-
-## The engine
-
-Measured on this machine at a 2-second budget, on the engine's own bench
-positions:
-
-| Engine | depth | nodes/sec |
+| Output | What you do | What runs |
 |---|---|---|
-| Python (`engine-python/`), CPython | 8–10 | 23–30k |
-| Python through Pyodide — what this site used to ship | ~5–7 | slower again |
-| **Rust/wasm — what it ships now** | **15–16** | **2.2M** |
-| Rust, native, for reference | 17 | 3.0M |
+| **Standalone game** — https://claude-jungle.pages.dev | Open the page, pick a difficulty, a first mover and a side, and play (or watch AI vs AI). | The Rust engine compiled to WebAssembly (wasm-bindgen) in a Web Worker; a vanilla JS + Canvas UI. |
+| **Arena entrant** — `release/claude-opus-5-5-claudecode-4.0.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
+| **Local test page** — `release/index.html` | Double-click it. | The whole game in one self-contained HTML file. |
 
-In the desktop project the same Rust engine scored **+424 Elo [+372, +495]** over
-the Python v1.5 engine across 200 games at 500 ms per move, winning 168-0-32. For
-scale, the entire multi-version Python strengthening effort that preceded it was
-worth +171 Elo.
+## Play with no setup
 
-The payload went the other way: **~10 MB down to 94 KB** (42 KB gzipped), and boot
-from several seconds to well under a tenth of one.
+**`release/index.html`** is the whole game in **one file**. Double-click it and
+it plays, offline: no server, no install, no internet. The engine, art, sounds
+and font are all inlined (under 1 MB). The engine runs in a Web Worker started
+from the inlined source; a browser that refuses such a worker runs it on the
+page's main thread instead, still fully playable (the menu's Runtime line says
+which). Its **Download Arena .wasm** button hands out the Arena entrant,
+byte for byte and hash-verified. Copy that one file anywhere, or email it.
 
-On top of the port, two search changes have since been measured and adopted —
-`use_improving` (+26 Elo [+15, +36] over 2000 games) and `use_tt_eval` (+4.6%
-nodes/sec at identical node counts). Three others were implemented, measured, and
-rejected. Every result, including the failures, is in
-[`rust/STRENGTH.md`](rust/STRENGTH.md).
-
-## Features
-
-- Human vs AI and AI-vs-AI (watch) modes
-- Three difficulties: Easy (3-ply), Medium (5-ply), Hard (iterative deepening,
-  ~2.5 s budget). Every level now has a real wall-clock bound; under the Python
-  engine, Easy and Medium set a time limit of 999,999 seconds and were bounded by
-  nothing at all.
-- Choose who moves first (Blue always opens; "You move first" decides who
-  controls Blue). When the AI opens, the board auto-flips so you play from
-  the bottom
-- Two-click move input with legal-move indicators, capture highlights, move
-  animation, capture flash, move history, captured-piece list, undo,
-  board flip (visual only), sound effects with mute
-
-## Architecture
-
-```
-Main thread (JS)                     Web Worker
-┌─────────────────────────┐  msgs   ┌────────────────────────────┐
-│ main.js    UI state     │ ──────► │ engine-worker.js           │
-│ board-renderer.js Canvas│ ◄────── │  jungle_wasm.wasm  (89 KB) │
-│ coords.js  mapping      │  JSON   │   session.rs  JSON bridge  │
-│ audio.js   Web Audio    │         │    jungle-core  rules      │
-│ worker-client.js        │         │    jungle-search  PVS      │
-└─────────────────────────┘         └────────────────────────────┘
-```
-
-- The worker owns the authoritative position; the UI never re-implements rules in
-  JS (no rule drift).
-- The AI searches inside the worker, so the page stays responsive.
-- Board flip is purely visual: the engine always sees Blue at the bottom
-  (row 8), exactly like the desktop renderer.
-- The JSON protocol is unchanged from the Python bridge it replaced, which is why
-  the renderer, the coordinate helpers and the browser tests needed no edits. The
-  same assertions run against both implementations
-  (`tests/python/test_web_api.py` and `rust/crates/jungle-wasm/tests/bridge.rs`).
-
-## Run locally
-
-Requires Node ≥ 20, a Rust toolchain with the `wasm32-unknown-unknown` target,
-[`wasm-pack`](https://rustwasm.github.io/wasm-pack/), and Python ≥ 3.11 (Python
-for the oracle tests only).
+## Quick local test
 
 ```bash
-rustup target add wasm32-unknown-unknown
-cargo install wasm-pack        # once
-
-npm run build:wasm   # builds public/wasm/ — required before dev or deploy
-npm run dev          # serves public/ at http://localhost:8788
+npm ci        # once
+npm start     # or, on Windows, double-click test-local.cmd
 ```
 
-## Tests
+`npm start` does everything in one step:
+1. It builds the project the first time, which takes a few minutes while Rust
+   compiles.
+2. It refreshes **`release/`**: the Arena entrant and `index.html`.
+3. It verifies the entrant in the terminal: the Arena's 7 admission checks,
+   determinism, and full matches as Red, as Blue and against itself.
+4. It opens two browser tabs. One is **the game**. The other is **the
+   conformance host**, which plays the `release/` file against the fixture
+   opponent in both colours, the way the Arena does.
+
+Ctrl+C stops the local server.
+
+| Just… | Command |
+|---|---|
+| make the release files | `npm run release` → `release/<model>-<code-agent>-<version>.wasm` (the Arena entrant, with `manifest.json`, `jungle.wit`, `types/`), `release/index.html` (the game in one file) and `release/SHA256.txt`; also rewrites the release block below |
+| check it in the terminal | `npm run verify` (or `npm run verify -- other.wasm` for any entrant) |
+| open the pages without rebuilding or checking | `npm start -- --no-verify` |
+| force a rebuild | `npm start -- --rebuild` |
+
+## Identity and release
+
+Every release says who built it. The values live once, as constants in
+[`rust/crates/jungle-game/src/metadata.rs`](rust/crates/jungle-game/src/metadata.rs),
+and everything else reads them from there: the entrant's `info()`, the game's
+main menu and Download panel, the release filename, and the block below (which
+`npm run release` writes from the built entrant's own `info()`).
+
+- **Title** — the name the Arena catalog, seat pickers and leaderboard group by:
+  `<model> · <code-agent>`, plus ` · <model platform>` when the platform is
+  neither empty nor `official`. It never contains the version, so every release
+  of this program shares it.
+- **Release filename** — the same parts slugified, plus the version:
+  `<model>-<code-agent>[-<model-platform>]-<version>.wasm`.
+- **Model platform** — `official`: the model ran on its maker's own service.
+  It is reported in `info()` and in the menu, but adds nothing to the title or
+  the filename.
+
+<!-- release:begin -->
+<!-- Written by `npm run release` from the entrant's own info(); do not edit by hand. -->
+
+| | |
+|---|---|
+| Title | Claude-Opus-5.5 · ClaudeCode |
+| Version | 4.0.0 |
+| Model | Claude-Opus-5.5 |
+| Code agent | ClaudeCode |
+| Model platform | official |
+| Source code | https://github.com/xmiao76/claude_cc_jungle_web |
+| Engine | jungle-search 4.0: alpha-beta PVS with quiescence, threefold-aware |
+| Rules | `desktop-jungle-v2`, digest `a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57` |
+| Arena entrant | `release/claude-opus-5-5-claudecode-4.0.0.wasm`, 393,096 bytes |
+| Entrant SHA-256 | `4e41fead7914d473eebe6c8864713d488425667c17c7d2f896ad21935f326630` |
+| Single-file game | `release/index.html`, 887,560 bytes |
+| Single-file SHA-256 | `e1591690dd8c8b8bd0ad3ed9ed4dc9f302bb746db44f96b0d8fd3353cb597c03` |
+
+Check either file: `sha256sum -c SHA256.txt` from the `release/` folder
+(Windows: `certutil -hashfile <file> SHA256`).
+
+<!-- release:end -->
+
+The source repository (`github-url`) is `repository` in `rust/Cargo.toml`,
+checked against `package.json`; the version is the workspace version, likewise
+checked. Deployment evidence and the strength report are in
+[`docs/RELEASE.md`](docs/RELEASE.md) and [`rust/STRENGTH.md`](rust/STRENGTH.md).
+
+## Upload to the Jungle Arena
+
+1. Take `release/claude-opus-5-5-claudecode-4.0.0.wasm`, or in the game's main
+   menu open **Jungle Arena entrant** and press **Download Arena .wasm**. The
+   page fetches the file, checks its SHA-256 against the manifest, then saves it.
+2. Open the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/)
+   and choose the file.
+3. Wait for every admission stage to pass. The page shows the metadata, the
+   rules compatibility and both opening frames.
+4. Pick **Play in left seat** or **Play in right seat**.
+
+To try it first on your own machine, open the **conformance host**
+(`/conformance/` on the site, or `npm run dev` locally). It runs the same
+admission checks and full matches in your browser. See
+[`docs/ARENA.md`](docs/ARENA.md) for the contract, the generated types and what
+the entrant does on each call. Releases before 4.0.0 report the
+`desktop-jungle-v1` rules, which the Arena no longer admits.
+
+## Controls
+
+- **Menu:** difficulty (Easy / Medium / Hard), **first move** (Red or Blue),
+  **your side** against the AI (Red or Blue), Play vs AI or Watch AI vs AI.
+- **AI thinking time:** at most **one second per move**, measured from the
+  moment the game asks for the move. Hard uses the whole second (it answers
+  sooner only when the move is forced or a win or loss is proven). Easy and
+  Medium are weakened on purpose by one documented rule: they search only 3 and
+  5 plies deep, and answer at once.
+- **Moving:** click one of your pieces (gold frame), then a highlighted square
+  (green dot = move, red ring = capture). The last move is tinted yellow.
+- **Undo** (`u`): back to your previous turn, vs AI only. It also cancels an AI
+  that is still thinking, and steps back out of a finished game.
+- **Flip** (`f`): turn the board around, view only.
+- **Mute** (`m`): sound effects start after your first click.
+- **AI vs AI:** Pause / Resume and a speed setting.
+
+## Rules (`desktop-jungle-v2`)
+
+A 7 × 9 board. **Red** starts at the bottom (den 59) and **Blue** at the top
+(den 3). Red moves first by default, and choosing Blue first changes only who
+moves first.
+
+- Move one piece one square orthogonally, or jump. You may not enter your own den
+  or a square held by your own piece.
+- **Win** by entering the enemy den or capturing every enemy piece. A player with
+  **no legal move loses**.
+- **Draws:** the **same position for the third time** (all 63 squares and the
+  side to move, counted over the whole game, the start included) is a draw, and
+  so are **100 plies** in a row without a capture. The checks run in that order:
+  den, elimination, immobilization, repetition, no-capture.
+- Ranks, high to low: Elephant, Lion, Tiger, Leopard, Wolf, Dog, Cat, Rat. A
+  piece takes an equal or lower rank, except that **the Rat takes the Elephant**
+  and the Elephant never takes the Rat.
+- Only the **Rat swims**. Captures never cross the water/land boundary, so a Rat
+  in the river is safe from the bank and cannot take a piece on it. Two Rats can
+  fight in the water.
+- **Jumps:** the **Lion** leaps straight across the river, either 2 water squares
+  sideways or 3 lengthways. The **Tiger** leaps only sideways (exactly 2). The
+  leap lands on the first land square beyond and may capture there. **Any Rat**
+  on the water in its path blocks it.
+- **Traps:** a piece standing on an *enemy* trap has **rank 0** both ways. Any
+  enemy can take it, and it cannot take an untrapped piece as it steps out. Your
+  own traps never affect you.
+
+## Architecture and runtime roles
+
+```
+                   rust/crates (one engine, two builds)
+ jungle-core   rules, bitboards, movegen   ┐
+ jungle-eval   static evaluation           ├─ vendored engine (rust/VENDORED.md)
+ jungle-search PVS, TT, SEE, quiescence    ┘
+ jungle-game   sides, wire types, adjudication, Arena policy, identity
+ jungle-render 448x576 RGBA frames, art + font baked in at build time
+        │                                     │
+ jungle-wasm (wasm-bindgen)            jungle-arena (wit-bindgen, Component)
+        │                                     │
+ public/wasm/ ── Web Worker ── public/js   public/arena/<model>-<agent>-<v>.wasm
+   site: menus, input, audio,               Arena or conformance host: one
+   animation, undo, flip                    instance per seat, display.present only
+```
+
+- **The site.** The worker owns the authoritative game, repetition count
+  included. The UI's state machine (`public/js/game-controller.js`) never
+  re-implements rules. A search cannot be interrupted inside the worker, so undo
+  or a new game while the AI thinks restarts the worker and replays the game
+  into it.
+- **The entrant.** `choose-move` is a pure function of the snapshot, the
+  referee's legal list, the node budget, the difficulty and the seed. It rebuilds
+  the positions since the last capture from the snapshot's history, so the
+  search knows which positions have already occurred: ahead, it steers clear of
+  a third repetition; behind, it may take one. The search tables are cleared
+  every call, the RNG is seeded from the seed and the position, and the node
+  budget is a hard ceiling. There is no clock, no WASI and no OS randomness.
+  `render` draws one 448 × 576 frame from the snapshot alone (an ease-out move
+  animation for `progress < 1000`, then a settled board, with a result banner
+  once the game is over) and never touches the strategy.
+- **Shared code, verified.** Both builds use the same rules, search and policy
+  crates. The site's test-only `aiMoveNodes` path *is* the Arena policy, and the
+  tests check that the release binary chooses exactly what the native policy
+  chooses.
+
+## Build, run, test
+
+Requires Node ≥ 20, Rust via rustup (the toolchain is pinned in
+`rust/rust-toolchain.toml`), [`wasm-pack`](https://rustwasm.github.io/wasm-pack/)
+0.15, and Python ≥ 3.11 for the oracle tests.
 
 ```bash
-python -m venv .venv && .venv/Scripts/pip install pytest   # once (Windows)
-npm install                                                # once
-
-npm run test:rust    # 107 Rust tests: engine, perft, golden corpora, bridge protocol
-npm run test:py      # 156 pytest tests: Python oracle, perft, golden corpus, bridge
-npm run test:js      # JS unit tests (coordinate mapping, terrain)
-npm run test:wasm    # engine smoke test + bench against the real .wasm (Node)
-npm run test:e2e     # Playwright: browser load, clicks, AI replies, full game
-                     # (first time: npx playwright install chromium)
+npm ci
+npm run build        # site engine + Arena entrant + fixture + host bundle + CLI
+npm run dev          # http://localhost:8788  and  http://localhost:8788/conformance/
+npm run release      # build, then release/: entrant, index.html, SHA256.txt
 ```
 
-Two rule implementations live here, which is normally how rule sets quietly
-diverge. It is safe only because the agreement is measured on every run: frozen
-perft counts, and a 10,000-position golden corpus of legal moves, terminal status
-and winner. `python -m tools.golden` regenerates the corpus, and it must come out
-byte-for-byte identical — a test asserts exactly that.
+`npm run release` is the one-command rebuild of both outputs from a clean
+checkout. Inspect the release with:
 
-## Deploy to Cloudflare Pages (free)
+```bash
+node tools/admission.mjs release/claude-opus-5-5-claudecode-4.0.0.wasm  # the 7 Arena checks + WIT + info()
+wasm-tools component wit release/claude-opus-5-5-claudecode-4.0.0.wasm  # imports display, exports game
+```
 
-There is a build step now, so `public/wasm/` must be produced before upload.
+| Tests | Command |
+|---|---|
+| Rust: engine, perft, golden corpora, conformance cases, policy, renderer, bridge | `npm run test:rust` |
+| Python oracle: rules, perft, golden corpus, conformance cases, bridge | `.venv/Scripts/python -m pytest` |
+| JS: referee vs all 10,000 corpus positions, controller, worker client, coords, identity | `npm run test:js` |
+| Site engine smoke + bench (Node) | `npm run test:wasm` |
+| Arena entrant: admission, determinism, isolation, flip, full matches, parity | `npm run test:arena` |
+| Browser E2E: site, download, single file (both engine modes), conformance host (Chromium, Firefox, WebKit, Edge) | `npm run test:e2e` |
 
-Option A — Direct upload from the CLI (what `npm run deploy` does):
+Three independent rules implementations are kept in agreement by measurement:
+the Rust engine, the Python oracle, and the conformance host's JavaScript
+referee. The evidence is frozen perft counts, a 10,000-position golden corpus,
+the brief's conformance cases (`tests/fixtures/`, repetition rows included) and
+ply-by-ply comparison of seeded games, some of them steered into repetitions.
+
+## Deploy (Cloudflare Pages, free tier)
+
 ```bash
 npx wrangler login
-npm run deploy       # runs build:wasm, then wrangler pages deploy public
+npm run deploy       # npm run build, then wrangler pages deploy public --project-name claude-jungle
 ```
 
-Option B — Git integration: set the build command to `npm run build:wasm` and the
-build output directory to `public`. Leaving the build command empty will deploy a
-site with no engine in it.
+The project slug `claude-jungle` comes from the repository name
+(`claude_cc_jungle_web`). DNS names cannot contain underscores. Deploy from the
+machine that built the committed `release/`: builds are byte-reproducible on
+one platform, so the site then serves exactly the committed entrant. After a
+deploy, check the public URL for:
 
-Post-deploy check: open the URL, confirm the board appears almost immediately,
-play a few moves on Hard, and confirm no errors in the browser console.
+- the menu loading;
+- `arena/*.wasm` served as `application/wasm`;
+- the download's SHA-256 matching `release/SHA256.txt`;
+- a complete game;
+- the conformance host passing against the deployed bytes.
+
+[`docs/RELEASE.md`](docs/RELEASE.md) records this.
 
 ## Project layout
 
 ```
-public/            deployed static site
-  index.html       UI shell
-  css/, js/        presentation layer (Canvas renderer, worker client)
-  js/engine-worker.js  loads and drives the wasm engine
-  wasm/            build output: jungle_wasm.js + jungle_wasm_bg.wasm (gitignored)
-  assets/          piece/tile art + sounds (from the desktop release)
-rust/              the engine (vendored — see rust/VENDORED.md)
-  crates/jungle-core     rules, bitboards, move generation, perft
-  crates/jungle-eval     static evaluation
-  crates/jungle-search   negamax PVS, TT, ordering, SEE, quiescence
-  crates/jungle-wasm     the browser bridge (this repo's own)
-  crates/jungle-cli      dev-only: bench, perft, SPRT match runner
+jungle_prompt.md   the brief (requirements)
+wit/jungle.wit     the Arena contract, verbatim (wit/legacy/: the 9-field record older entrants use)
+rules/             desktop-jungle-v2.json (hashed into the build)
+release/           the committed release: the entrant, index.html, SHA256.txt
+public/            the deployed site
+  js/, css/        the standalone game
+  arena/           build output: the entrant, manifest, WIT, host types
+  conformance/     the browser conformance host (+ fixture, jco bundle)
+  assets/          tiles, pieces (red derived from blue), sounds, font, CREDITS.md
+rust/              the workspace (see CLAUDE.md for the crate map)
 engine-python/     the Python engine: test oracle only, not shipped
-tests/golden/      10,000-position rules + evaluation corpora
-tests/python/      pytest: Python engine, perft, golden corpus, bridge
-tests/js/          node --test unit tests
-tests/wasm/        smoke test + bench against the built .wasm (Node)
-tests/e2e/         Playwright browser tests
-tools/             dev-only: static server, corpus generator, Python harness
+tests/             rust-independent suites: python/, js/, arena/, wasm/, e2e/,
+                   golden/ corpora, fixtures/ (the brief's cases)
+tools/             build, packaging, release, admission CLI, recolor, dev server, corpus tools
+docs/              ARENA.md (contract & types), RELEASE.md (evidence), screenshots/
 ```
-
-## Rules interpretation
-
-Matches the desktop engine, and both implementations here are checked against
-each other on all of it:
-
-- The river is columns {1,2} and {4,5} across rows {3,4,5}. A **horizontal**
-  (column-axis) leap crosses **2** river squares; a **vertical** (row-axis) leap
-  crosses **3**. The Lion makes both; the **Tiger makes the horizontal one only.**
-- A Rat of *either* colour on any water square along the path blocks a leap.
-- A Rat on land may capture the Elephant; the Elephant may not capture a Rat.
-- Captures never cross the water/land boundary, in either direction. This is what
-  makes a Rat in the river safe from the bank — and what stops it taking an
-  Elephant standing there.
-- A piece in an **enemy** trap has its rank reduced to 0 **for defence only**: it
-  can be taken by any adjacent enemy, the Elephant included, but it still attacks
-  at its own full rank. Vulnerable, not disarmed. A piece in its *own* trap is
-  unaffected.
-- Win by den entry or by capturing every enemy piece; having no legal move loses;
-  100 plies without a capture is a draw.
 
 ## Credits
 
-- Game: traditional Jungle / Dou Shou Qi
-  ([rules](https://en.wikipedia.org/wiki/Jungle_(board_game)))
-- **Model: Claude Opus 5 (Anthropic). Code agent: Claude Code (Anthropic).** The
-  same statement is shown on the game's main menu. The Rust engine this port
-  ships was developed in the desktop project, also with Claude Code.
+- Game: traditional Jungle / Dou Shou Qi ([rules](https://en.wikipedia.org/wiki/Jungle_(board_game))).
+- **Model: Claude-Opus-5.5 (Anthropic), on Anthropic's own service. Code agent:
+  ClaudeCode (Anthropic).** The game's menu and the entrant's `info()` say the
+  same. The vendored Rust engine was developed in the desktop project, also
+  with Claude Code.
+- Art and sounds are the project's own, from the desktop game. The red pieces
+  are derived from the blue ones. Font: Atkinson Hyperlegible (SIL OFL 1.1).
+  Details are in [`public/assets/CREDITS.md`](public/assets/CREDITS.md).

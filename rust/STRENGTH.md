@@ -61,6 +61,127 @@ Baseline for every row is `SearchParams::default()` at the time of the run.
 | `use_capture_history` + `use_cont_history` | 25k nodes | 2000 | 50.0% | −0 [−10, +10] | no |
 | *(replication)* new default vs `use_improving=false` | 25k nodes | 1200 | 52.6% | **+18 [+5, +31]** | — |
 | *(A/A control)* default vs default | 25k nodes | 400 | 50.0% | −0 [−23, +23] | — |
+| `Limits::exact_nodes` (v3.0, Arena only) | 3M nodes, startpos | bench ×3 | — | 2,494k vs 2,481k nps, polled vs exact: **no measurable cost** | Arena only |
+| `Limits::full_movetime` (v3.1, site Hard only) | — | — | — | inert without `movetime`, so no `--nodes` match can see it (`tests/movetime.rs` pins that); a time-management rule the brief requires, not a tuning claim | site Hard |
+| *(sanity, v2 rules)* shipped tuning vs `--b-baseline` | 8k nodes | 400 | 66.5% | **+119 [+91, +149]** | — |
+| `use_search_repetition` (v4.0, v2 rules) | 25k nodes | 2000 | 50.2% | +2 [−8, +11] | no |
+
+### v3.0: the `desktop-jungle-v1` rules, and the Arena's node ceiling
+
+**Every row above was measured under the old rules.** v3.0 adopted the Jungle
+Arena's `desktop-jungle-v1` profile in both engines. A piece on an enemy trap is
+now rank 0 as an *attacker* too; before, only as a defender. And immobilization
+now outranks the 100-ply no-capture draw. This is a rules change, not a tuning
+change. The search did not change behind a flag, so no A/B row exists for it.
+Positions with a trapped attacker are rare, so the old conclusions should hold,
+but treat the table as a baseline from before the change. Re-measure anything
+that depends on trap play.
+
+Two search controls arrived with it, both on `Limits`, so neither touches a
+`SearchParams` default or any `--nodes` match:
+
+- **`exact_nodes`** makes the node budget a hard ceiling. It counts the root on
+  every `search_root`, including aspiration re-searches, and refuses a node
+  *before* counting it once the budget is spent. The default polled limit can
+  overrun by up to 2047 nodes. That stays the default, because A/B matches
+  depend on it (`tests/budget.rs` pins both behaviours). Priced natively at 3M
+  nodes from the start position, in three rounds: polled 2,173 / 2,469 / 2,481k
+  nps, exact 2,298 / 2,486 / 2,494k nps. That is within noise; the check is one
+  comparison per node.
+- **`root_moves`** restricts the root to the Arena referee's legal list, and
+  orders it. Ties in move ordering fall to the earlier move, so a seeded shuffle
+  of this list is how `jungle_game::Policy` varies play while staying
+  deterministic.
+
+The Arena policy is depth-capped per level, with the same caps as the site:
+Easy 3, Medium 5, Hard unlimited. Within a level it is bounded only by nodes.
+How strong the Arena entrant is at each visitor budget (1k–500k nodes) has
+**not** been measured against other entrants yet.
+
+### v3.1: Hard thinks for exactly its second (2026-11-22)
+
+The brief now fixes the standalone game's Hard level at **one second per move**,
+measured from the shell's request with worker messaging inside it, and lets it
+answer sooner only for a forced move or a proven result. Two changes, neither a
+`SearchParams` default:
+
+- **`Limits::full_movetime`.** Iterative deepening normally declines to start an
+  iteration it predicts will not finish (1.5 × the last one). Under this flag it
+  keeps deepening until the deadline, which the search polls every 2048 nodes,
+  and takes the move from the deepest search, the interrupted iteration
+  counting once its first root move is done (the existing rule). Single-move
+  and mate exits stay. The flag is inert without a `movetime`, so every
+  `--nodes` row above and the Arena policy are unaffected; `tests/movetime.rs`
+  pins both the full spend and the inertness.
+- **The budget itself went from 2.5 s to 1 s.** That is less search per move for
+  standalone Hard: in Chromium the opening search went from depth 15 (4.2M
+  nodes) to the figures in `docs/RELEASE.md`. It is the brief's rule, so it was
+  not A/B tested; nothing about the Arena entrant changed.
+
+### v4.0: the `desktop-jungle-v2` rules — threefold repetition (2026-11-28)
+
+The Arena's rules moved to `desktop-jungle-v2`: v1 plus a **draw on the third
+occurrence of a position** (the 63 squares and the side to move, counted over
+the whole game), checked after immobilization and before the no-capture limit.
+From this release on, **`jungle match` adjudicates it too**, so every row from
+here on is measured under the rules the Arena's referee applies. Rows above it
+were measured with games that could only end by den, elimination,
+immobilization or 100 quiet plies.
+
+- **Sanity under the new rules.** Shipped tuning against `--b-baseline` (every
+  optional heuristic off), 8k nodes, 400 games: +119 [+91, +149] (it was +93
+  [+64, +124] under v1). The instrument still tells a stronger engine from a
+  weaker one.
+- **`use_search_repetition`** ports the Python engine's search rule
+  (`_is_search_draw`): a repeat on the current search path scores as a draw, and
+  so does a position the game had already reached *twice* before the root (its
+  third occurrence ends the game), but a position seen only once before the root
+  does not. The default is the vendored two-fold check, which scores any
+  once-seen position as a draw. 2000 games at 25k nodes: **+2 [−8, +11]**,
+  inconclusive. Left off, so the default search is unchanged. Two-fold is the
+  more conservative rule, and with the game's history visible to the search
+  (below) it already steers clear of repetitions when ahead and toward them
+  when behind; the finer rule finds nothing measurable to add.
+- **What the search sees.** The Arena hands `choose-move` a snapshot with the
+  full move history. Since v4.0 `Snapshot::position()` rebuilds the positions
+  since the last capture by walking the board back through the quiet plies of
+  that history, instead of replaying from the opening; only those can repeat
+  the current one, and a synthetic start (a referee's sparse board) now carries
+  its keys too. For real games the search's inputs are identical, so no
+  decision changed: 987 decisions recorded from the 3.1.0 code over 329 real
+  positions, many with repeats in their history, are pinned by
+  `jungle-game/tests/choose_baseline.rs`.
+
+#### Release against the previous version (the brief's strength report)
+
+`tools/arena-match.mjs`: the exact release binaries, component against
+component through jco, refereed by the JavaScript referee under
+`desktop-jungle-v2`, `hard`, each pair from the same 6 random opening plies with
+the colours swapped. 3.1.0 is `release/jungle-claude-3.1.0.wasm` from commit
+`4bf38e8` (SHA-256 `df630c97…3e2b`).
+
+| A | B | Budget | Games | A: W / D / L | Score | Elo [95%] | Endings |
+|---|---|---|---|---|---|---|---|
+| 4.0.0 (`4e41fead…`) | 3.1.0 | 5k nodes | 400 (200 pairs) | 156 / 88 / 156 | 50.0% | 0 [0, 0] | den 312, repetition 86, no-capture 2 |
+| 4.0.0 (`4e41fead…`) | 3.1.0 | 20k nodes | 200 (100 pairs) | 47 / 106 / 47 | 50.0% | 0 [0, 0] | den 94, repetition 82, no-capture 24 |
+
+The interval is taken over pairs (a pair's two games share an opening, so
+they are not independent): every pair split exactly — one win each, or two
+draws — so there is no spread at all (counting games as independent would
+give ±30 and ±33). That is what it must be: with the flag left off, the two
+binaries choose the same move in every real position (the baseline test
+above), so they play the same games. 4.0.0's changes are the
+rules (it knows a third repetition ends the game, which the referee enforces on
+both), the identity and the release format, not its strength. 3.1.0 reports
+`desktop-jungle-v1` and is no longer admitted by the Arena, so this tool is the
+only place the two can meet.
+
+**Headroom this exposes.** Under v2, repetition ends 22% of these games at 5k
+nodes and 41% at 20k: two equal engines often settle into a cycle neither will
+leave. An engine that can tell a repeatable "equal" position from a winning
+plan — evaluation that values progress, or a small contempt for draws when
+ahead — has something to gain there that the v1 rules never offered. Untested;
+measure before shipping, as always.
 
 ### Evaluation
 
@@ -213,4 +334,4 @@ structural rather than parametric:
   everything else combined, and the only one that is a project rather than a
   patch.
 - **An opening book.** Narrow — it only affects the first dozen plies — but the
-  engine can now search a position for a minute where it gets 2.5 seconds in play.
+  engine can now search a position for a minute where it gets one second in play.

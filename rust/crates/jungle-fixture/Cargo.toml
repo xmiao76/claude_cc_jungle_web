@@ -1,0 +1,16 @@
+[package]
+name = "jungle-fixture"
+description = "Conformance fixture opponent: implements jungle:arena/competitor@1.0.0, always plays legal index 0, draws a plain board"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Deliberately independent of the engine crates: the fixture shares nothing
+# with the entrant under test except the WIT contract.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc", "std"] }
+
+[lib]
+crate-type = ["cdylib", "rlib"]

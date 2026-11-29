@@ -12,9 +12,17 @@ jungle-eval = { path = "../jungle-eval" }
 
 # The clock, and nothing else. `wasm32-unknown-unknown` has no clock syscall, so
 # `std::time::Instant::now()` compiles there and panics at runtime; see
-# `src/clock.rs`. Target-gated so a native build stays free of external crates.
+# `src/clock.rs`. Target-gated so a native build stays free of external crates,
+# and optional so the Arena component -- whose host supplies nothing but
+# `display` -- can build with no clock at all and bound its search by nodes.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = "0.3"
+js-sys = { version = "0.3", optional = true }
+
+[features]
+# `Date.now()` through js-sys, for the wasm-bindgen site build (jungle-wasm).
+# Without it a wasm32 build has no clock: `now_ms()` is constant, so only depth
+# and node limits end a search. Never enable it for the component.
+js-clock = ["dep:js-sys"]
 
 [lib]
 name = "jungle_search"

@@ -1,21 +1,37 @@
 {
   "name": "claude-cc-jungle-web",
-  "version": "2.0.0",
+  "version": "4.0.0",
   "private": true,
-  "description": "Jungle (Dou Shou Qi) in the browser — Rust engine compiled to WebAssembly, deployed to Cloudflare Pages",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xmiao76/claude_cc_jungle_web"
+  },
+  "description": "Jungle (Dou Shou Qi): a browser game and a single-file Jungle Arena entrant, both from one Rust engine compiled to WebAssembly",
   "type": "module",
   "scripts": {
+    "start": "node tools/play-local.mjs",
+    "release": "node tools/release.mjs",
+    "verify": "node tools/verify-release.mjs",
+    "build:single": "node tools/build-single.mjs",
+    "build": "node tools/build.mjs",
+    "build:wasm": "node tools/build.mjs site",
+    "build:arena": "node tools/build.mjs arena fixture host",
     "dev": "node tools/serve.mjs",
-    "build:wasm": "cd rust/crates/jungle-wasm && wasm-pack build --release --target no-modules --no-pack --no-typescript --out-dir ../../../public/wasm",
+    "admission": "node tools/admission.mjs",
+    "test": "npm run test:rust && npm run test:py && npm run test:js && npm run test:wasm && npm run test:arena",
     "test:py": "python -m pytest",
     "test:rust": "cd rust && cargo test --release",
     "test:js": "node --test \"tests/js/*.test.mjs\"",
     "test:wasm": "node tests/wasm/smoke.mjs",
+    "test:arena": "node --test --test-concurrency=1 \"tests/arena/*.test.mjs\"",
     "test:e2e": "playwright test",
-    "predeploy": "npm run build:wasm",
+    "predeploy": "npm run build",
     "deploy": "npx wrangler pages deploy public --project-name claude-jungle"
   },
   "devDependencies": {
-    "@playwright/test": "^1.49.0"
+    "@bytecodealliance/jco-transpile": "0.24.0",
+    "@playwright/test": "1.61.1",
+    "esbuild": "0.28.2",
+    "pngjs": "7.0.0"
   }
 }

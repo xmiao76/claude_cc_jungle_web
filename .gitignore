@@ -12,3 +12,10 @@ rust/target/
 # first. Stated here rather than relying on the .gitignore wasm-pack writes.
 public/wasm/
 
+# Build output of `npm run build` (tools/build.mjs): the Arena entrant and its
+# manifest, the conformance fixture, and the browser bundle of jco-transpile.
+public/arena/
+public/conformance/fixture/
+public/conformance/vendor/
+# Evidence written by test runs (timings), summarised in docs/RELEASE.md.
+reports/

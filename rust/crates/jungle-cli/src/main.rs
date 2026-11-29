@@ -5,12 +5,15 @@
 //!   `bench`     node/depth benchmark
 //!   `perft`     move-generation fingerprint and speed
 //!   `match`     self-play A/B with Elo, confidence interval and SPRT
+//!   `choose`    the Arena policy on JSON queries (cross-build parity tests)
+//!   `walk`      seeded games through the Rust adjudicator (referee parity)
 //!
 //! The protocol exists so the Python strength harness can play this engine
 //! against the Python one without either having to import the other. It is
 //! deliberately tiny -- four commands -- because its only job is to let two
 //! engines share a board.
 
+mod arena;
 mod matchrun;
 
 use std::io::{self, BufRead, Write};
@@ -49,6 +52,18 @@ fn main() {
         }
         Some("match") => {
             if let Err(e) = run_match_cmd(&args[1..]) {
+                eprintln!("error: {e}");
+                std::process::exit(2);
+            }
+        }
+        Some("choose") => {
+            if let Err(e) = arena::choose() {
+                eprintln!("error: {e}");
+                std::process::exit(2);
+            }
+        }
+        Some("walk") => {
+            if let Err(e) = arena::walk(&args[1..]) {
                 eprintln!("error: {e}");
                 std::process::exit(2);
             }

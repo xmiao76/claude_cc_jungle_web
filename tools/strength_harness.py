@@ -97,7 +97,9 @@ def play_one(cfg_blue: SearchConfig, cfg_black: SearchConfig, *,
     black_ms = budget_ms if budget_black_ms is None else budget_black_ms
 
     for _ in range(max_moves):
-        if gs.is_terminal():
+        # desktop-jungle-v2: a position's third occurrence is a draw (game
+        # level, so not in is_terminal); get_winner() reports None for it.
+        if gs.is_terminal() or gs.repetition_count() >= 3:
             break
         if gs.turn == Color.BLUE:
             move = ai_blue.get_best_move(gs, time_budget_ms=budget_ms)

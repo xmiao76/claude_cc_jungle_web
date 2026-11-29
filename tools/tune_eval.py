@@ -98,7 +98,8 @@ def _cmd_harvest(args: argparse.Namespace) -> None:
             ai_black = AIPlayer(Color.BLACK, 2, strong_config())
             rows: list[dict] = []
             for _ in range(args.max_moves):
-                if gs.is_terminal():
+                # The desktop-jungle-v2 threefold draw ends the game too.
+                if gs.is_terminal() or gs.repetition_count() >= 3:
                     break
                 rows.append(_serialize(gs))
                 ai = ai_blue if gs.turn == Color.BLUE else ai_black

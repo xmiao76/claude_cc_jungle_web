@@ -439,6 +439,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="generate the golden rules corpus")
     ap.add_argument("--positions", type=int, default=10_000)
     ap.add_argument("--seed", type=int, default=20260815)
+    # Opt-in, deliberately. `evals.txt.gz` is the upstream v1.3 evaluator's
+    # scores and pins `jungle-eval` against drift; this repository's Python
+    # evaluator disagrees with it on about a third of positions (VENDORED.md), so
+    # rewriting it from here would break `golden_evals.rs` rather than refresh
+    # it. The file is self-contained (board, side, score) and static evaluation
+    # does not depend on capture legality, so a rules change leaves it valid.
+    ap.add_argument("--evals", action="store_true",
+                    help="also rewrite evals.txt.gz from the Python evaluator")
     args = ap.parse_args()
 
     collected = collect(args.positions, args.seed)
@@ -446,7 +454,8 @@ if __name__ == "__main__":
     size = CORPUS_PATH.stat().st_size
     print(f"wrote {len(collected)} positions to {CORPUS_PATH} ({size / 1024:.0f} KiB)")
 
-    evals = collect_evals(collected)
-    write_evals(evals)
-    size = EVALS_PATH.stat().st_size
-    print(f"wrote {len(evals)} evaluations to {EVALS_PATH} ({size / 1024:.0f} KiB)")
+    if args.evals:
+        evals = collect_evals(collected)
+        write_evals(evals)
+        size = EVALS_PATH.stat().st_size
+        print(f"wrote {len(evals)} evaluations to {EVALS_PATH} ({size / 1024:.0f} KiB)")

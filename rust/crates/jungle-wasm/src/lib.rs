@@ -36,9 +36,10 @@ pub fn engine_info() -> String {
     SESSION.with(|s| s.borrow().engine_info())
 }
 
+/// `first_side` is `"red"` or `"blue"`: who moves first, nothing else.
 #[wasm_bindgen(js_name = newGame)]
-pub fn new_game(difficulty: i32) -> String {
-    SESSION.with(|s| s.borrow_mut().new_game(difficulty))
+pub fn new_game(difficulty: i32, first_side: &str) -> String {
+    SESSION.with(|s| s.borrow_mut().new_game(difficulty, first_side))
 }
 
 #[wasm_bindgen(js_name = getState)]
@@ -53,8 +54,9 @@ pub fn apply_move(fc: i32, fr: i32, tc: i32, tr: i32) -> String {
 
 /// Search and apply a move for the side to move.
 ///
-/// `budget_ms` of `None` means "use the difficulty's own budget", which is how
-/// the UI always calls it; the tests pass a small explicit one to stay quick.
+/// `budget_ms` is what is left of the move's one second, which the shell
+/// measures from its request (`public/js/engine-worker.js`); `None` means the
+/// whole second, and anything above it is capped (`MOVE_TIME_LIMIT_MS`).
 ///
 /// `u32`, not `u64`, on purpose: wasm-bindgen marshals a `u64` as a `BigInt`, so
 /// the natural `aiMove(300)` from JS would throw rather than search. Forty-nine
@@ -64,9 +66,17 @@ pub fn ai_move(budget_ms: Option<u32>) -> String {
     SESSION.with(|s| s.borrow_mut().ai_move(budget_ms.map(u64::from)))
 }
 
+/// Play the move the Arena entrant would: node-budgeted and seeded, so
+/// deterministic. Test and parity support; the UI plays on the clock.
+#[wasm_bindgen(js_name = aiMoveNodes)]
+pub fn ai_move_nodes(node_budget: u32, seed: u32) -> String {
+    SESSION.with(|s| s.borrow_mut().ai_move_nodes(node_budget, seed))
+}
+
+/// `human_side` is `"red"` or `"blue"`.
 #[wasm_bindgen(js_name = undoForHuman)]
-pub fn undo_for_human(human_color: i32) -> String {
-    SESSION.with(|s| s.borrow_mut().undo_for_human(human_color))
+pub fn undo_for_human(human_side: &str) -> String {
+    SESSION.with(|s| s.borrow_mut().undo_for_human(human_side))
 }
 
 #[wasm_bindgen(js_name = replayMoves)]

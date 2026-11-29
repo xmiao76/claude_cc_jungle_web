@@ -142,7 +142,8 @@ impl Sprt {
     }
 }
 
-/// Play one game and return the winner, or None for a draw or a move-cap finish.
+/// Play one game and return the winner, or None for a draw (no-capture or
+/// threefold repetition) or a move-cap finish.
 #[allow(clippy::too_many_arguments)]
 pub fn play_game(
     a: SearchParams,
@@ -174,7 +175,11 @@ pub fn play_game(
     let mut black = Searcher::with_all_params(tt_megabytes, black_p, black_e);
 
     for _ in 0..max_moves {
-        if pos.is_terminal() {
+        // desktop-jungle-v2: the third occurrence of a position is a draw, so
+        // strength is measured under the rules the Arena's referee applies.
+        // `winner()` already reports None for it (it is neither decided nor
+        // immobile), and the positional results outrank it as they should.
+        if pos.is_terminal() || pos.repetitions() >= 3 {
             break;
         }
         let searcher = if pos.side_to_move() == Color::Blue {

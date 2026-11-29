@@ -33,7 +33,7 @@ fn positions() -> Vec<(&'static str, Position, [u64; 4])> {
                 (2, 7, B, animal::CAT),
                 (4, 7, K, animal::DOG),
             ]),
-            [8, 39, 187, 1057],
+            [8, 36, 178, 954],
         ),
         (
             "river_rats",
@@ -73,7 +73,7 @@ fn positions() -> Vec<(&'static str, Position, [u64; 4])> {
                 (3, 6, K, animal::LEOPARD),
                 (4, 7, B, animal::DOG),
             ]),
-            [8, 63, 419, 2751],
+            [8, 63, 415, 2725],
         ),
         (
             "ele_vs_rat",
@@ -137,11 +137,15 @@ fn start_position_perft_7() {
 #[test]
 fn deep_perft_on_the_tactical_positions_matches_python() {
     let expected: &[(&str, [u64; 4])] = &[
-        ("trap_standoff", [5294, 28118, 136259, 812256]),
-        ("river_rats", [5047, 30949, 175804, 1186728]),
-        ("jumpers", [5548, 33908, 203826, 1291031]),
+        // Re-frozen in v3.0 for the desktop-jungle-v1 trapped-attacker rule.
+        // Depths 5-6 were cross-checked against the Python engine; 7-8 are
+        // Rust-only. river_rats and jumpers move only at depth 7+, where a
+        // piece first reaches an enemy trap with something to capture.
+        ("trap_standoff", [4938, 25343, 128341, 747556]),
+        ("river_rats", [5047, 30949, 175804, 1186718]),
+        ("jumpers", [5548, 33908, 203802, 1290951]),
         ("jump_blocked", [6319, 38531, 225745, 1407851]),
-        ("den_race", [16698, 101830, 622125, 3836049]),
+        ("den_race", [16451, 100073, 611067, 3778155]),
         ("ele_vs_rat", [84, 336, 895, 3343]),
     ];
 

@@ -5,10 +5,15 @@ gate for optimising move generation, `Board.make_move`/`unmake_move` and the
 rules: those changes must be behaviour-preserving, and a perft mismatch is the
 only cheap way to prove it.
 
-The counts were recorded *after* the trap-capture fix (an enemy piece in your
-trap has rank 0 and may be taken by anything, Elephant included), so
-`trap_standoff` bakes that rule in. If a future change to `rules.can_capture`
-alters these totals, that is a rules change and the intent must be explicit.
+The counts bake in the trap rule that `desktop-jungle-v1` introduced and
+`desktop-jungle-v2` keeps (``rules/`` at the repo root; v2 only adds the
+game-level repetition draw, which perft never sees): a piece in the enemy's trap has rank 0 on both sides of a capture. It
+may be taken by anything, Elephant included, and it cannot take an untrapped
+piece as it leaves. `trap_standoff` and `den_race` were re-frozen in v3.0 when
+the trapped-attacker half of that rule arrived; both engines were measured
+independently and agreed (Python here to depth 6, Rust to depth 8). The start
+position did not move. If a future change to `rules.can_capture` alters these
+totals, that is a rules change and the intent must be explicit.
 
 Use `tools.perft.perft_divide` to localise a mismatch:
 
@@ -77,11 +82,11 @@ POSITIONS: dict[str, Callable[[], GameState]] = {
 # perft at depths 1, 2, 3, 4.
 EXPECTED: dict[str, tuple[int, int, int, int]] = {
     "start": (24, 576, 12240, 260099),
-    "trap_standoff": (8, 39, 187, 1057),
+    "trap_standoff": (8, 36, 178, 954),
     "river_rats": (5, 27, 154, 1016),
     "jumpers": (4, 28, 172, 1103),
     "jump_blocked": (6, 32, 170, 1008),
-    "den_race": (8, 63, 419, 2751),
+    "den_race": (8, 63, 415, 2725),
     "ele_vs_rat": (1, 4, 7, 28),
 }
 
@@ -124,7 +129,7 @@ def test_divide_sums_to_total():
 
 
 def test_trapped_rat_capture_is_counted():
-    """Guard the fix at the perft level, not just via can_capture.
+    """Guard both halves of the trap rule at the perft level.
 
     In `trap_standoff` the Blue Elephant at (3,6) and the Blue Cat at (2,7) are
     both adjacent to the Black Rat trapped at (3,7). Both captures must appear.
@@ -135,3 +140,18 @@ def test_trapped_rat_capture_is_counted():
     assert sources == [(2, 7), (3, 6)], (
         f"both the Cat and the Elephant should be able to take the trapped Rat, got {sources}"
     )
+
+
+def test_trapped_attacker_cannot_capture_out_of_the_trap():
+    """The other half: the trapped Rat is rank 0 as an attacker too.
+
+    With Black to move, the Rat on Blue's trap (3,7) is next to the Blue Cat on
+    (2,7). An untrapped Rat could not take a Cat anyway, so put the Blue Rat
+    beside it instead: Rat takes Rat normally, but not from inside the trap.
+    """
+    from tools.positions import make_gs
+    gs = make_gs((3, 7, K, Animal.RAT), (2, 7, B, Animal.RAT),
+                 (0, 0, B, Animal.CAT), turn=K)
+    targets = sorted((m.tc, m.tr) for m in gs.legal_moves() if (m.fc, m.fr) == (3, 7))
+    assert (2, 7) not in targets, "a trapped Rat must not capture out of the trap"
+    assert (4, 7) in targets, "it may still step out onto an empty square"

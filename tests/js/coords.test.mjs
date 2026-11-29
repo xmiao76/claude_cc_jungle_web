@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COLS, ROWS, displaySquare, boardToPixel, pixelToBoard,
-  pieceAnimal, pieceColor,
+  pieceAnimal, pieceSide, squareOf, colRowOf, otherSide,
 } from '../../public/js/coords.js';
 import { TERRAIN } from '../../public/js/board-renderer.js';
 
@@ -59,15 +59,30 @@ test('piece id decoding matches the engine encoding', () => {
   assert.equal(pieceAnimal(1), 'rat');
   assert.equal(pieceAnimal(-8), 'elephant');
   assert.equal(pieceAnimal(7), 'lion');
-  assert.equal(pieceColor(5), 'blue');
-  assert.equal(pieceColor(-5), 'black');
+  assert.equal(pieceSide(5), 'red');
+  assert.equal(pieceSide(-5), 'blue');
+  assert.equal(otherSide('red'), 'blue');
+});
+
+test('Arena square numbering: row * 7 + col, and flip maps i to 62 - i', () => {
+  assert.equal(squareOf(0, 0), 0);
+  assert.equal(squareOf(6, 0), 6);
+  assert.equal(squareOf(0, 8), 56);
+  assert.equal(squareOf(6, 8), 62);
+  assert.equal(squareOf(3, 8), 59, "red's den");
+  for (let sq = 0; sq < 63; sq++) {
+    const [c, r] = colRowOf(sq);
+    assert.equal(squareOf(c, r), sq);
+    const [dc, dr] = displaySquare(c, r, true);
+    assert.equal(squareOf(dc, dr), 62 - sq, `flip of ${sq}`);
+  }
 });
 
 test('terrain map matches config.py geometry', () => {
-  assert.equal(TERRAIN[0][3], 3, 'Black den at (3,0)');
-  assert.equal(TERRAIN[8][3], 3, 'Blue den at (3,8)');
-  assert.equal(TERRAIN[1][3], 2, 'Black trap at (3,1)');
-  assert.equal(TERRAIN[7][3], 2, 'Blue trap at (3,7)');
+  assert.equal(TERRAIN[0][3], 3, "Blue's den at (3,0) = square 3");
+  assert.equal(TERRAIN[8][3], 3, "Red's den at (3,8) = square 59");
+  assert.equal(TERRAIN[1][3], 2, "Blue's trap at (3,1) = square 10");
+  assert.equal(TERRAIN[7][3], 2, "Red's trap at (3,7) = square 52");
   const rivers = TERRAIN.flat().filter((t) => t === 1).length;
   assert.equal(rivers, 12, '12 river squares');
   const traps = TERRAIN.flat().filter((t) => t === 2).length;
