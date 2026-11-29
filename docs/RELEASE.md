@@ -89,7 +89,7 @@ WIT world (`wasm-tools component wit`): exactly
 | 2 | Playable standalone | ✅ | `tests/e2e/game.spec.mjs` in Chromium, Firefox, WebKit and Edge: identity (title, model, code agent, platform, version, engine, runtime, GitHub link), clicks, undo, flip, mute, undo during a search, a scripted game to a referee-verified result (repetition accepted), a full AI-vs-AI game, and every Hard move of a full game within 1 s. Unit tests: `describeResult` for both draws, controller, client, coords. Screenshots below. |
 | 3 | Arena binary | ✅ | `npm run test:arena`: all 7 admission checks with `contract: current`; the legacy 9-field contract passes #4 and is reported as legacy; `info()` = manifest, title and filename by the brief's rules; determinism, isolation, flip; jump/capture/den/no-capture/**repetition**/immobilization/forfeit/seek snapshots each one valid frame; full games; budgets. Strength report below. |
 | 4 | Cross-build parity | ✅ | Binary = native policy (`jungle choose`) on 24 queries; Rust adjudicator = JS referee ply by ply over 40 seeded games and 40 more steered into repetitions (`jungle walk --repeat-bias 20`, which ends 14 of them by repetition); 987 `choose-move` decisions pinned against 3.1.0. `parity.spec.mjs`: canvas and component frames agree, both orientations. |
-| 5 | End-to-end games | ✅ locally · ⏳ against the published site | `conformance.spec.mjs`: the release bytes, hash-checked, admitted and played against the fixture in both colours in the browser host. `single-file.spec.mjs`: `release/index.html` from `file://` in all four browsers — worker mode (all four ran the worker; none needed the fallback) and the forced main-thread fallback — each to a referee-verified result, no request leaving the page, and the downloaded `.wasm` byte-identical to `release/` (SHA-256 as in `SHA256.txt`). Repeating against the deployed site is pending the deploy. |
+| 5 | End-to-end games | ✅ locally and against the published site | `conformance.spec.mjs`: the release bytes, hash-checked, admitted and played against the fixture in both colours in the browser host. `single-file.spec.mjs`: `release/index.html` from `file://` in all four browsers — worker mode (all four ran the worker; none needed the fallback) and the forced main-thread fallback — each to a referee-verified result, no request leaving the page, and the downloaded `.wasm` byte-identical to `release/` (SHA-256 as in `SHA256.txt`). Against the deployed site (https://claude-jungle.pages.dev): the same suite in all four browsers, the conformance host on the deployed entrant in both colours, the download's hash equal to `release/SHA256.txt` — see *Deployment*. |
 | 6 | Arena upload | ⏳ pending your go-ahead | Upload `release/claude-opus-5-5-claudecode-4.0.0.wasm` at https://jungle-leaderboard.pages.dev/arena/upload/, play each seat and a self-match, reopen the replay, record the outcomes here. |
 
 ## Strength (quality goal 2)
@@ -181,13 +181,56 @@ equal engines settle into a cycle (see the headroom note in
 
 ## Deployment
 
-Not yet deployed for 4.0.0: `npm run deploy` publishes the site and needs your
-go-ahead (and `wrangler login`). Deploy from this machine so the site serves the
-committed entrant byte for byte, then:
+**Deployed 2026-11-28** to Cloudflare Pages, project `claude-jungle`
+(production branch `main`), from this machine with `wrangler 4.169.0`:
 
-1. Open https://claude-jungle.pages.dev: the menu loads and shows
-   `Claude-Opus-5.5 · ClaudeCode`, version 4.0.0, platform `official`.
-2. `curl -sI https://claude-jungle.pages.dev/arena/claude-opus-5-5-claudecode-4.0.0.wasm` reports `content-type: application/wasm`.
-3. The menu's **Download Arena .wasm** reports the SHA-256 as verified, equal to `release/SHA256.txt`.
-4. `JUNGLE_BASE_URL=https://claude-jungle.pages.dev npm run test:e2e` (conformance host on the deployed bytes in both colours, a full game).
-5. Record the outcome here.
+```
+npm run build
+npx wrangler@4.169.0 pages deploy public --project-name claude-jungle --branch main \
+    --commit-hash f1da78e… --commit-message "4.0.0: …"
+```
+
+`--branch main` puts it on production: the project's production branch is
+`main`, and this release lives on `Arena-webassembly` (not yet merged), which
+without the flag would have made it a preview deployment.
+
+| | |
+|---|---|
+| Live URL | https://claude-jungle.pages.dev |
+| This deployment | https://82b1c973.claude-jungle.pages.dev |
+| Source commit | `f1da78e` (`Arena-webassembly`) |
+| Files | 71 (54 uploaded, 17 unchanged), plus `_headers` |
+
+Checks after the deploy:
+
+1. The built `public/arena/claude-opus-5-5-claudecode-4.0.0.wasm` and its
+   manifest were byte-identical to the committed `release/` before uploading.
+2. `https://claude-jungle.pages.dev/arena/claude-opus-5-5-claudecode-4.0.0.wasm`
+   is served as `content-type: application/wasm` (so is the site engine,
+   `wasm/jungle_wasm_bg.wasm`), and the downloaded bytes hash to
+   `4e41fead…6630`, the committed release.
+3. The live `arena/manifest.json` reports `Claude-Opus-5.5 · ClaudeCode` 4.0.0,
+   platform `official`, rules `desktop-jungle-v2`.
+4. `JUNGLE_BASE_URL=https://claude-jungle.pages.dev npm run test:e2e`, all four
+   browsers against the live site: **72 passed**, including boot and identity,
+   a scripted game to a referee-verified result, a full AI-vs-AI game, the
+   menu's hash-verified download, the conformance host admitting the deployed
+   entrant and playing it against the fixture in both colours, the
+   site/component parity, and every Hard move of a full game within 1 s. The 4
+   failures were one test per browser that loads `/release/…`, which only the
+   local dev server serves: its skip probe took Pages' `200` + `index.html`
+   fallback for the file. The probe now requires `application/wasm`; re-run, it
+   skips against the deployment in all four browsers and passes locally.
+
+Live timings (one move from the opening; the four browsers ran concurrently):
+
+| Browser | Cold load | Engine boot | Easy | Medium | Hard |
+|---|---|---|---|---|---|
+| chromium | 553 ms | 208 ms | 3 ms, depth 3 | 5 ms, depth 5 | 900 ms, depth 14 (1.7M nodes) |
+| firefox | 853 ms | 395 ms | 4 ms, depth 3 | 19 ms, depth 5 | 905 ms, depth 10 (0.2M nodes) |
+| msedge | 684 ms | 188 ms | 4 ms, depth 3 | 5 ms, depth 5 | 901 ms, depth 14 (1.6M nodes) |
+| webkit | 689 ms | 254 ms | 4 ms, depth 3 | 15 ms, depth 5 | 907 ms, depth 14 (1.5M nodes) |
+
+Full Hard AI-vs-AI games on the clock, live: Chromium 198 plies (Blue by den),
+Firefox 32 (repetition), Edge 69 (repetition), WebKit 113 (repetition); slowest
+moves 924, 937, 903 and 929 ms — none over a second.
