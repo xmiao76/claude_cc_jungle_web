@@ -70,7 +70,11 @@ test('the npm start page plays the release/ file in both colours', async ({ page
   test.setTimeout(240_000);
   const manifest = await (await request.get('/arena/manifest.json')).json();
   const probe = await request.get(`/release/${manifest.file}`);
-  test.skip(!probe.ok(), 'release/ is only served by the local dev server');
+  // A deployment does not serve release/, and Cloudflare Pages answers an
+  // unknown path with 200 and the site's index.html, so 200 alone proves
+  // nothing: it must be the wasm.
+  const served = probe.ok() && (probe.headers()['content-type'] ?? '').includes('application/wasm');
+  test.skip(!served, 'release/ is only served by the local dev server');
   await page.goto(`/conformance/?a=/release/${manifest.file}&auto=both&speed=0`);
   await page.waitForFunction(() => window.__conformance?.done || window.__conformance?.bootError, null, { timeout: 200_000 });
   const r = await page.evaluate(() => ({
