@@ -89,7 +89,7 @@ def test_engine_info_reports_version():
     assert res["ok"] is True
     assert res["data"]["engineVersion"]
     assert res["data"]["backend"] == "python"
-    assert res["data"]["title"] == "Claude-Opus-5.5 · ClaudeCode"
+    assert res["data"]["title"] == "Claude-Opus-5.6 · ClaudeCode"
     assert res["data"]["modelPlatform"] == "official"
     assert res["data"]["rulesId"] == "desktop-jungle-v2"
     assert res["data"]["rulesDigest"] == (

@@ -106,7 +106,7 @@ mod tests {
             m.rules_digest,
             "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
         );
-        assert_eq!(m.title, "Claude-Opus-5.5 · ClaudeCode");
+        assert_eq!(m.title, "Claude-Opus-5.6 · ClaudeCode");
         assert_eq!(m.model_platform, "official");
         assert!(m.runtime.contains("Component Model"));
     }

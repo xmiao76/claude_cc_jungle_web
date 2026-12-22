@@ -9,9 +9,13 @@ facts come from the build outputs (`node tools/release-notes.mjs`).
 
 ## What changed since 4.0.0
 
-5.0.0 is about the brief's two quality goals. The rules, the identity, the title
-and the release layout are unchanged.
+5.0.0 is about the brief's two quality goals. The rules and the release layout
+are unchanged.
 
+- **A new name: Claude-Opus-5.6 · ClaudeCode.** Opus 5.6 wrote this version;
+  Opus 5.5 wrote 4.0.0. The Arena groups programs by title, so this starts a new
+  program line there. A 5.0.0 with the old name (SHA-256 `691d5eec…`) was
+  uploaded on 2026-12-22 and hidden the same day, before any rated match.
 - **A new engine** (`rust/crates/jungle-engine`): a neural evaluation learned
   entirely from the engine's own games, den races decided exactly without
   spending nodes, and a new search built for a node budget. 4.0.0's engine stays
@@ -38,11 +42,11 @@ and the release layout are unchanged.
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `arena/claude-opus-5-5-claudecode-5.0.0.wasm` | 1193279 | `691d5eec0f0530bf92369203bf0283f39a9d83c7e021e9ea4724f5f59cf2825d` |
+| `arena/claude-opus-5-6-claudecode-5.0.0.wasm` | 1193279 | `fee9ca0e679cc1efbd14a3162f38175a037dbd5884ce11d7f517bdfc4025525d` |
 | `conformance/fixture/jungle-fixture-1.0.0.wasm` | 33561 | `2033361908ddf33003c03264d7850179c5f9f5f30fa1fcea24f026ec3609dd0f` |
-| `release/index.html` (single-file game) | 3568099 | `64b19b529485c8469a886cfd50a2b895701045020221250d4f6609b7c1c4109b` |
+| `release/index.html` (single-file game) | 3568099 | `6a4534570513c99c14232a834ec6e25348f69fdf9b64c23af8655ac984d3d2ef` |
 | `rules/desktop-jungle-v2.json` (= rules-digest) | 1240 | `a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57` |
-| `wasm/jungle_wasm_bg.wasm` (site engine) | 757163 | `87c0cb994cc1b569e7d7838972e4f55b3816d65da789fe57af71762475c072e9` |
+| `wasm/jungle_wasm_bg.wasm` (site engine) | 757163 | `780c956e8fdf06d85df501e70c83ebe474dbf16a0fe46e36c108281dfcf87bb9` |
 
 The committed `release/` is the release of record. A Linux build differs in
 panic-location paths, so CI's artifact is only its own copy; CI checks the
@@ -53,9 +57,9 @@ before rebuilding.
 
 | Field | Value |
 |---|---|
-| title | Claude-Opus-5.5 · ClaudeCode |
+| title | Claude-Opus-5.6 · ClaudeCode |
 | game-version | 5.0.0 |
-| model | Claude-Opus-5.5 |
+| model | Claude-Opus-5.6 |
 | code-agent | ClaudeCode |
 | model-platform | official |
 | github-url | https://github.com/xmiao76/claude_cc_jungle_web |
@@ -87,13 +91,14 @@ The component imports only `jungle:arena/display@1.0.0` and exports only
 | 3 | Arena binary | ✅ | `npm run test:arena`: all 7 admission checks (`contract: current`), determinism, isolation, flip, one valid frame for every kind of snapshot, full games, budgets. |
 | 4 | Cross-build parity | ✅ | The binary and the native policy choose alike; the Rust adjudicator and the JS referee agree ply by ply; `parity.spec.mjs` compares the site's board with the entrant's, square by square, both ways up. |
 | 5 | End-to-end games | ✅ locally | The release bytes admitted and played in both colours in the browser host; `release/index.html` from `file://` in all four browsers, in a worker and on the main thread, with no request leaving the page. |
-| 6 | Arena upload | ⏳ needs the owner's go-ahead | Upload `release/claude-opus-5-5-claudecode-5.0.0.wasm` at https://jungle-leaderboard.pages.dev/arena/upload/, play each seat and a self-match, and record the outcomes here. |
+| 6 | Arena upload | ⏳ needs the owner's go-ahead | Upload `release/claude-opus-5-6-claudecode-5.0.0.wasm` at https://jungle-leaderboard.pages.dev/arena/upload/, play each seat and a self-match, and record the outcomes here. |
 
 ## Strength (quality goal 2)
 
 The exact release files against each other with `tools/arena-match.mjs`: hard,
 random openings, every opening played twice with colours swapped. Intervals are
-95%.
+95%. The matches were played before the program was renamed; the renamed file
+differs from the one that played in a single byte, the last digit of the name.
 
 | Opponent | Nodes a move | Games | Won / drawn / lost | Score | Elo |
 |---|---|---|---|---|---|
@@ -140,7 +145,8 @@ With the 150 ms reserve kept before, four late Hard moves were seen in the
 suite's runs: 1064 ms in WebKit, and 1007, 1008 and 1083 ms in Firefox, the first
 of those with nothing else of ours running. They are rare stalls, about one move in
 300 in Firefox; their cause was not found. The reserve is now 300 ms, more than
-the worst of them (233 ms). A longer stall can still make a move late.
+the worst of them (233 ms). The final run met one of 251 ms, in Firefox, which it
+absorbed: 951 ms. A stall over 300 ms can still make a move late.
 
 Playwright's Firefox searches about 42k positions a second where its Chromium
 searches several hundred thousand, so Hard looks less deep there. Whether an
@@ -158,19 +164,19 @@ One move from the opening, from the request to the reply reaching the page.
 
 | Browser | Cold load | Engine boot | Easy | Medium | Hard |
 |---|---|---|---|---|---|
-| chromium | 859 ms | 574 ms | 5 ms, depth 2 | 9 ms, depth 5 | 701 ms, depth 16 (0.1M nodes) |
-| firefox | 980 ms | 431 ms | 4 ms, depth 2 | 27 ms, depth 5 | 704 ms, depth 12 (0.0M nodes) |
-| msedge | 611 ms | 244 ms | 6 ms, depth 2 | 9 ms, depth 5 | 703 ms, depth 18 (0.2M nodes) |
-| webkit | 1666 ms | 1138 ms | 10 ms, depth 2 | 30 ms, depth 5 | 712 ms, depth 17 (0.2M nodes) |
+| chromium | 884 ms | 557 ms | 4 ms, depth 2 | 6 ms, depth 5 | 701 ms, depth 18 (0.2M nodes) |
+| firefox | 873 ms | 443 ms | 4 ms, depth 2 | 28 ms, depth 5 | 718 ms, depth 12 (0.0M nodes) |
+| msedge | 524 ms | 292 ms | 5 ms, depth 2 | 6 ms, depth 5 | 700 ms, depth 18 (0.2M nodes) |
+| webkit | 1749 ms | 1267 ms | 14 ms, depth 2 | 14 ms, depth 5 | 702 ms, depth 18 (0.2M nodes) |
 
 ### Every Hard move of a full game within one second (milestone 2)
 
 | Browser | Plies | Result | Median move | Slowest move | Moves over 1 s |
 |---|---|---|---|---|---|
-| chromium | 100 | draw, no-capture | 703 ms | 740 ms | 0 |
-| firefox | 88 | draw, repetition | 716 ms | 856 ms | 0 |
-| msedge | 100 | draw, no-capture | 702 ms | 761 ms | 0 |
-| webkit | 98 | draw, repetition | 703 ms | 797 ms | 0 |
+| chromium | 64 | draw, repetition | 703 ms | 753 ms | 0 |
+| firefox | 100 | draw, no-capture | 710 ms | 951 ms | 0 |
+| msedge | 100 | draw, no-capture | 702 ms | 720 ms | 0 |
+| webkit | 218 | draw, repetition | 703 ms | 791 ms | 0 |
 
 Hard against itself usually ends in a repetition: two equal engines find nothing
 better. As a harsher check, Firefox played six more such games, three at a time and

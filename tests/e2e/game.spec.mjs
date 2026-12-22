@@ -38,10 +38,10 @@ test('loads with progress, shows identity, and enables controls', async ({ page 
   await waitForMenu(page);
   await expect(page.locator('#error-overlay')).toBeHidden();
   // The identity agreed for this program, from the engine's own constants.
-  await expect(page.locator('#id-title')).toHaveText('Claude-Opus-5.5 · ClaudeCode');
-  await expect(page.locator('#game-byline')).toHaveText('Claude-Opus-5.5 · ClaudeCode');
-  await expect(page).toHaveTitle('Jungle — Claude-Opus-5.5 · ClaudeCode');
-  await expect(page.locator('#id-model')).toHaveText('Claude-Opus-5.5');
+  await expect(page.locator('#id-title')).toHaveText('Claude-Opus-5.6 · ClaudeCode');
+  await expect(page.locator('#game-byline')).toHaveText('Claude-Opus-5.6 · ClaudeCode');
+  await expect(page).toHaveTitle('Jungle — Claude-Opus-5.6 · ClaudeCode');
+  await expect(page.locator('#id-model')).toHaveText('Claude-Opus-5.6');
   await expect(page.locator('#id-agent')).toHaveText('ClaudeCode');
   await expect(page.locator('#id-platform-row')).toBeVisible();
   await expect(page.locator('#id-platform')).toHaveText('official');
@@ -255,12 +255,12 @@ test('Download Arena .wasm saves bytes whose SHA-256 matches the manifest', asyn
   const manifest = await (await request.get('/arena/manifest.json')).json();
   await page.click('#btn-arena');
   await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
-  await expect(page.locator('#arena-meta')).toContainText('Claude-Opus-5.5 · ClaudeCode');
+  await expect(page.locator('#arena-meta')).toContainText('Claude-Opus-5.6 · ClaudeCode');
   await expect(page.locator('#arena-meta')).toContainText('desktop-jungle-v2');
   await expect(page.locator('#arena-meta')).toContainText('Model platform');
   await expect(page.locator('#arena-meta')).toContainText('official');
   await expect(page.locator('#arena-file')).toHaveText(manifest.file);
-  expect(manifest.file).toBe(`claude-opus-5-5-claudecode-${manifest.metadata.gameVersion}.wasm`);
+  expect(manifest.file).toBe(`claude-opus-5-6-claudecode-${manifest.metadata.gameVersion}.wasm`);
   expect(manifest.metadata.githubUrl).toBe(GITHUB_URL);
   await expect(page.locator('#arena-meta a')).toHaveAttribute('href', GITHUB_URL);
   await expect(page.locator('#arena-meta')).toContainText(GITHUB_URL);

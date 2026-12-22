@@ -96,7 +96,7 @@ pub(crate) fn capitalized(name: &str) -> Line<16> {
     line
 }
 
-/// "<title> <version> · rev N", e.g. "Claude-Opus-5.5 · ClaudeCode 4.0.0 · rev 42".
+/// "<title> <version> · rev N", e.g. "Claude-Opus-5.6 · ClaudeCode 5.0.0 · rev 42".
 /// The title is composed from the identity constants by the same rule as
 /// `info().title`.
 pub(crate) fn footer(rev: u32) -> Line<96> {

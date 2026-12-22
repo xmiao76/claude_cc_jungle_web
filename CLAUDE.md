@@ -6,12 +6,12 @@ Guidance for Claude Code when working in this repository.
 
 **Jungle (Dou Shou Qi)** with two release outputs from one Rust engine
 (requirements: [`jungle_prompt.md`](jungle_prompt.md)). In the Arena this
-program is **Claude-Opus-5.5 · ClaudeCode** (see *Identity* below):
+program is **Claude-Opus-5.6 · ClaudeCode** (see *Identity* below):
 
 1. **The standalone site** — vanilla JS + Canvas, the engine as a wasm-bindgen
    module in a Web Worker. Deployed to Cloudflare Pages (`public/` is the site
    root — nothing outside it is deployed).
-2. **The Arena entrant** — `release/claude-opus-5-5-claudecode-<version>.wasm`
+2. **The Arena entrant** — `release/claude-opus-5-6-claudecode-<version>.wasm`
    (built into `public/arena/`), one WebAssembly **Component** implementing
    `jungle:arena/competitor@1.0.0`
    ([`wit/jungle.wit`](wit/jungle.wit)): it imports only `display.present`,
@@ -46,7 +46,7 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 | Build **everything** (site engine, Arena entrant, fixture, host bundle, CLI) | `npm run build` (needs `wasm-pack`; Rust is pinned by `rust/rust-toolchain.toml`) |
 | Build only the site engine / only the Arena outputs | `npm run build:wasm` / `npm run build:arena` |
 | Dev server | `npm run dev` → http://localhost:8788 (game), http://localhost:8788/conformance/ (host); also serves `release/` at `/release/` (local only, never deployed) |
-| Admission checklist on any entrant | `node tools/admission.mjs release/claude-opus-5-5-claudecode-5.0.0.wasm` |
+| Admission checklist on any entrant | `node tools/admission.mjs release/claude-opus-5-6-claudecode-5.0.0.wasm` |
 | Strength, component vs component (e.g. release vs the previous one) | `node tools/arena-match.mjs --a release/<new>.wasm --b <old>.wasm --pairs 100 --nodes 20000` |
 | Rust tests | `npm run test:rust` |
 | Python tests | `.venv/Scripts/python -m pytest` |
@@ -177,8 +177,9 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
   seed): the policy resets its tables every call, its RNG is seeded from the
   seed and the position, and rendering never touches it. Tests pin determinism
   across fresh instances, second instances and interleaved renders.
-- **Identity.** `metadata.rs` holds model `Claude-Opus-5.5`, code agent
-  `ClaudeCode`, model platform `official` (agreed with the user). The title is
+- **Identity.** `metadata.rs` holds model `Claude-Opus-5.6`, code agent
+  `ClaudeCode`, model platform `official` (agreed with the user; 4.0.0 and
+  earlier were `Claude-Opus-5.5`, and stay so in the match records). The title is
   *composed*: `<model> · <code-agent>`, plus ` · <platform>` unless the platform
   is empty or `official` — never hand-typed, never the version. The Arena groups
   by title, so changing an identity value starts a new program line. The release

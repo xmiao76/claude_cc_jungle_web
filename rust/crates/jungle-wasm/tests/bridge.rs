@@ -118,8 +118,8 @@ fn engine_info_reports_version_and_backend() {
     // interpreter now, so the field names the engine behind the protocol.
     assert_eq!(res["data"]["backend"], "rust-wasm");
     // The identity the Arena entrant's info() reports, constant for constant.
-    assert_eq!(res["data"]["title"], "Claude-Opus-5.5 · ClaudeCode");
-    assert_eq!(res["data"]["model"], "Claude-Opus-5.5");
+    assert_eq!(res["data"]["title"], "Claude-Opus-5.6 · ClaudeCode");
+    assert_eq!(res["data"]["model"], "Claude-Opus-5.6");
     assert_eq!(res["data"]["codeAgent"], "ClaudeCode");
     assert_eq!(res["data"]["modelPlatform"], "official");
     assert_eq!(res["data"]["rulesId"], "desktop-jungle-v2");

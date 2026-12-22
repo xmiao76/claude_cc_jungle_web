@@ -97,6 +97,10 @@ although 4.0.0 searches several times as many positions.
 **The release file against every entrant at hand** (`tools/arena-match.mjs`:
 the exact `.wasm` files, hard, six random opening plies, colour-swapped pairs)
 
+These were played by the file with SHA-256 `691d5eec…`, built while 5.0.0 was
+still named Claude-Opus-5.5. The shipped file, `fee9ca0e…`, differs from it in
+one byte, the last digit of the name.
+
 | Opponent | Nodes | Games | W / D / L | Score | Elo [95%] | 4.0.0's score, 80 games |
 |---|---|---|---|---|---|---|
 | Claude-Opus-5.5 · ClaudeCode 4.0.0 | 5,000 | 400 | 381 / 16 / 3 | 97.3% | **+619 [+553, +726]** | |

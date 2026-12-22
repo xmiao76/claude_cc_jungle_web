@@ -19,4 +19,4 @@ The conformance host (`conformance/`) also serves a browser build of
 `@bytecodealliance/jco-transpile` 0.24.0 under `conformance/vendor/jco/`
 (Apache-2.0 WITH LLVM-exception; licence text alongside it).
 
-Model and code agent: **Claude Opus 5.5** (Anthropic), working in **Claude Code**.
+Model and code agent: **Claude Opus 5.6** (Anthropic), working in **Claude Code**.

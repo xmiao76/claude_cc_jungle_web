@@ -4,7 +4,7 @@ Play **Jungle / Dou Shou Qi** against a strong AI entirely in your browser, or
 download the same engine as **one WebAssembly file** and enter it in the
 [Jungle Arena](https://jungle-leaderboard.pages.dev/arena/). There it plays
 against other entrants and draws its own board. In the Arena this program is
-**Claude-Opus-5.5 · ClaudeCode**: the model that wrote it and the code agent
+**Claude-Opus-5.6 · ClaudeCode**: the model that wrote it and the code agent
 that drove the model.
 
 Both come from one Rust engine and one release build:
@@ -12,7 +12,7 @@ Both come from one Rust engine and one release build:
 | Output | What you do | What runs |
 |---|---|---|
 | **Standalone game** — https://claude-jungle.pages.dev | Open the page, pick a difficulty, a first mover and a side, and play (or watch AI vs AI). | The Rust engine compiled to WebAssembly (wasm-bindgen) in a Web Worker; a vanilla JS + Canvas UI. |
-| **Arena entrant** — `release/claude-opus-5-5-claudecode-5.0.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
+| **Arena entrant** — `release/claude-opus-5-6-claudecode-5.0.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
 | **Local test page** — `release/index.html` | Double-click it. | The whole game in one self-contained HTML file. |
 
 ## Play with no setup
@@ -74,18 +74,18 @@ main menu and Download panel, the release filename, and the block below (which
 
 | | |
 |---|---|
-| Title | Claude-Opus-5.5 · ClaudeCode |
+| Title | Claude-Opus-5.6 · ClaudeCode |
 | Version | 5.0.0 |
-| Model | Claude-Opus-5.5 |
+| Model | Claude-Opus-5.6 |
 | Code agent | ClaudeCode |
 | Model platform | official |
 | Source code | https://github.com/xmiao76/claude_cc_jungle_web |
 | Engine | jungle-engine 5.0: neural evaluation, exact den tactics, PVS search |
 | Rules | `desktop-jungle-v2`, digest `a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57` |
-| Arena entrant | `release/claude-opus-5-5-claudecode-5.0.0.wasm`, 1,193,279 bytes |
-| Entrant SHA-256 | `691d5eec0f0530bf92369203bf0283f39a9d83c7e021e9ea4724f5f59cf2825d` |
+| Arena entrant | `release/claude-opus-5-6-claudecode-5.0.0.wasm`, 1,193,279 bytes |
+| Entrant SHA-256 | `fee9ca0e679cc1efbd14a3162f38175a037dbd5884ce11d7f517bdfc4025525d` |
 | Single-file game | `release/index.html`, 3,568,099 bytes |
-| Single-file SHA-256 | `64b19b529485c8469a886cfd50a2b895701045020221250d4f6609b7c1c4109b` |
+| Single-file SHA-256 | `6a4534570513c99c14232a834ec6e25348f69fdf9b64c23af8655ac984d3d2ef` |
 
 Check either file: `sha256sum -c SHA256.txt` from the `release/` folder
 (Windows: `certutil -hashfile <file> SHA256`).
@@ -99,7 +99,7 @@ checked. Deployment evidence and the strength report are in
 
 ## Upload to the Jungle Arena
 
-1. Take `release/claude-opus-5-5-claudecode-5.0.0.wasm`, or in the game's main
+1. Take `release/claude-opus-5-6-claudecode-5.0.0.wasm`, or in the game's main
    menu open **Jungle Arena entrant** and press **Download Arena .wasm**. The
    page fetches the file, checks its SHA-256 against the manifest, then saves it.
 2. Open the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/)
@@ -227,8 +227,8 @@ npm run build:art    # only after changing tools/art/ (needs Playwright's Chromi
 checkout. Inspect the release with:
 
 ```bash
-node tools/admission.mjs release/claude-opus-5-5-claudecode-5.0.0.wasm  # the 7 Arena checks + WIT + info()
-wasm-tools component wit release/claude-opus-5-5-claudecode-5.0.0.wasm  # imports display, exports game
+node tools/admission.mjs release/claude-opus-5-6-claudecode-5.0.0.wasm  # the 7 Arena checks + WIT + info()
+wasm-tools component wit release/claude-opus-5-6-claudecode-5.0.0.wasm  # imports display, exports game
 ```
 
 | Tests | Command |
@@ -291,7 +291,7 @@ docs/              ARENA.md (contract & types), RELEASE.md (evidence), screensho
 ## Credits
 
 - Game: traditional Jungle / Dou Shou Qi ([rules](https://en.wikipedia.org/wiki/Jungle_(board_game))).
-- **Model: Claude-Opus-5.5 (Anthropic), on Anthropic's own service. Code agent:
+- **Model: Claude-Opus-5.6 (Anthropic), on Anthropic's own service. Code agent:
   ClaudeCode (Anthropic).** The game's menu and the entrant's `info()` say the
   same. The vendored rules crate was developed in the desktop project, also
   with Claude Code.

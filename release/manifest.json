@@ -1,11 +1,11 @@
 {
-  "file": "claude-opus-5-5-claudecode-5.0.0.wasm",
+  "file": "claude-opus-5-6-claudecode-5.0.0.wasm",
   "size": 1193279,
-  "sha256": "691d5eec0f0530bf92369203bf0283f39a9d83c7e021e9ea4724f5f59cf2825d",
+  "sha256": "fee9ca0e679cc1efbd14a3162f38175a037dbd5884ce11d7f517bdfc4025525d",
   "metadata": {
-    "title": "Claude-Opus-5.5 · ClaudeCode",
+    "title": "Claude-Opus-5.6 · ClaudeCode",
     "gameVersion": "5.0.0",
-    "model": "Claude-Opus-5.5",
+    "model": "Claude-Opus-5.6",
     "codeAgent": "ClaudeCode",
     "modelPlatform": "official",
     "githubUrl": "https://github.com/xmiao76/claude_cc_jungle_web",
@@ -32,7 +32,7 @@
       "n": 3,
       "name": "identity",
       "ok": true,
-      "detail": "691d5eec0f0530bf92369203bf0283f39a9d83c7e021e9ea4724f5f59cf2825d"
+      "detail": "fee9ca0e679cc1efbd14a3162f38175a037dbd5884ce11d7f517bdfc4025525d"
     },
     {
       "n": 4,
@@ -50,7 +50,7 @@
       "n": 6,
       "name": "metadata",
       "ok": true,
-      "detail": "Claude-Opus-5.5 · ClaudeCode 5.0.0"
+      "detail": "Claude-Opus-5.6 · ClaudeCode 5.0.0"
     },
     {
       "n": 7,

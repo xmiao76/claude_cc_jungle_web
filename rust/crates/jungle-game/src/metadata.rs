@@ -16,7 +16,7 @@
 /// The workspace version (`rust/Cargo.toml`); also `package.json`'s.
 pub const GAME_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The AI model that wrote the game.
-pub const MODEL: &str = "Claude-Opus-5.5";
+pub const MODEL: &str = "Claude-Opus-5.6";
 /// The harness that drove the model.
 pub const CODE_AGENT: &str = "ClaudeCode";
 /// The service the model ran through. `official` is the model maker's own
@@ -207,8 +207,8 @@ mod tests {
     #[test]
     fn identity_is_exact() {
         let m = metadata(Runtime::Component);
-        assert_eq!(m.title, "Claude-Opus-5.5 · ClaudeCode");
-        assert_eq!(m.model, "Claude-Opus-5.5");
+        assert_eq!(m.title, "Claude-Opus-5.6 · ClaudeCode");
+        assert_eq!(m.model, "Claude-Opus-5.6");
         assert_eq!(m.code_agent, "ClaudeCode");
         // Stored as agreed, even though the title leaves it out.
         assert_eq!(m.model_platform, "official");
