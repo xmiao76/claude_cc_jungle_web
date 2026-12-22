@@ -5,7 +5,7 @@ toolchain, test commands and outcomes, browser coverage, the strength report,
 the screenshots, and the status of the deployment and Arena steps. Artifact
 facts come from the build outputs (`node tools/release-notes.mjs`).
 
-**Date:** 2026-12-22 · **Branch:** `strongest-engine-new-ui` · **Built on:** Windows 10, local
+**Date:** 2026-12-22 · **Branch:** `Arena-Claude-5.6` · **Built on:** Windows 10, local
 
 ## What changed since 4.0.0
 
