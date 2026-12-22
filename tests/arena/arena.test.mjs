@@ -97,7 +97,7 @@ test('admission checklist passes on the release file', async () => {
   assert.match(report.wit, /export jungle:arena\/game@1\.0\.0;/);
   assert.equal((report.wit.match(/^\s*(import|export) /gm) ?? []).length, 2, report.wit);
   assert.equal(RELEASE.length, manifest.size);
-  assert.ok(RELEASE.length < 1024 * 1024, `entrant is ${RELEASE.length} bytes`);
+  assert.ok(RELEASE.length < 4 * 1024 * 1024, `entrant is ${RELEASE.length} bytes`);
 });
 
 test('a core module and a foreign world are rejected', async () => {
@@ -132,13 +132,13 @@ test('info() matches the manifest and the site', async () => {
   const info = game.info();
   assert.deepEqual(info, manifest.metadata);
   // The identity agreed for this program, and the names the brief builds from it.
-  assert.equal(info.model, 'Claude-Opus-5.5');
+  assert.equal(info.model, 'Claude-Opus-5.6');
   assert.equal(info.codeAgent, 'ClaudeCode');
   assert.equal(info.modelPlatform, 'official');
-  assert.equal(info.title, 'Claude-Opus-5.5 · ClaudeCode');
+  assert.equal(info.title, 'Claude-Opus-5.6 · ClaudeCode');
   assert.equal(info.title, composeTitle(info));
   assert.equal(manifest.file, releaseFileName(info));
-  assert.equal(manifest.file, `claude-opus-5-5-claudecode-${info.gameVersion}.wasm`);
+  assert.equal(manifest.file, `claude-opus-5-6-claudecode-${info.gameVersion}.wasm`);
   assert.equal(info.gameVersion, JSON.parse(readFileSync(path('package.json'), 'utf8')).version);
   assert.equal(info.rulesId, 'desktop-jungle-v2');
   assert.equal(info.rulesDigest, 'a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57');

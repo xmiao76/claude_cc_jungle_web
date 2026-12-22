@@ -4,7 +4,7 @@ Play **Jungle / Dou Shou Qi** against a strong AI entirely in your browser, or
 download the same engine as **one WebAssembly file** and enter it in the
 [Jungle Arena](https://jungle-leaderboard.pages.dev/arena/). There it plays
 against other entrants and draws its own board. In the Arena this program is
-**Claude-Opus-5.5 · ClaudeCode**: the model that wrote it and the code agent
+**Claude-Opus-5.6 · ClaudeCode**: the model that wrote it and the code agent
 that drove the model.
 
 Both come from one Rust engine and one release build:
@@ -12,14 +12,14 @@ Both come from one Rust engine and one release build:
 | Output | What you do | What runs |
 |---|---|---|
 | **Standalone game** — https://claude-jungle.pages.dev | Open the page, pick a difficulty, a first mover and a side, and play (or watch AI vs AI). | The Rust engine compiled to WebAssembly (wasm-bindgen) in a Web Worker; a vanilla JS + Canvas UI. |
-| **Arena entrant** — `release/claude-opus-5-5-claudecode-4.0.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
+| **Arena entrant** — `release/claude-opus-5-6-claudecode-5.0.0.wasm` | Take it from `release/` (or download it from the game's menu, **Download Arena .wasm**), upload it on the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/), play it in either seat. | One WebAssembly **Component** (`jungle:arena/competitor@1.0.0`): it imports only `display.present` and carries its own search, renderer and art. |
 | **Local test page** — `release/index.html` | Double-click it. | The whole game in one self-contained HTML file. |
 
 ## Play with no setup
 
 **`release/index.html`** is the whole game in **one file**. Double-click it and
-it plays, offline: no server, no install, no internet. The engine, art, sounds
-and font are all inlined (under 1 MB). The engine runs in a Web Worker started
+it plays, offline: no server, no install, no internet. The engine, its neural
+network, the art, sounds and fonts are all inlined (under 4 MB). The engine runs in a Web Worker started
 from the inlined source; a browser that refuses such a worker runs it on the
 page's main thread instead, still fully playable (the menu's Runtime line says
 which). Its **Download Arena .wasm** button hands out the Arena entrant,
@@ -74,18 +74,18 @@ main menu and Download panel, the release filename, and the block below (which
 
 | | |
 |---|---|
-| Title | Claude-Opus-5.5 · ClaudeCode |
-| Version | 4.0.0 |
-| Model | Claude-Opus-5.5 |
+| Title | Claude-Opus-5.6 · ClaudeCode |
+| Version | 5.0.0 |
+| Model | Claude-Opus-5.6 |
 | Code agent | ClaudeCode |
 | Model platform | official |
 | Source code | https://github.com/xmiao76/claude_cc_jungle_web |
-| Engine | jungle-search 4.0: alpha-beta PVS with quiescence, threefold-aware |
+| Engine | jungle-engine 5.0: neural evaluation, exact den tactics, PVS search |
 | Rules | `desktop-jungle-v2`, digest `a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57` |
-| Arena entrant | `release/claude-opus-5-5-claudecode-4.0.0.wasm`, 393,096 bytes |
-| Entrant SHA-256 | `4e41fead7914d473eebe6c8864713d488425667c17c7d2f896ad21935f326630` |
-| Single-file game | `release/index.html`, 887,560 bytes |
-| Single-file SHA-256 | `e1591690dd8c8b8bd0ad3ed9ed4dc9f302bb746db44f96b0d8fd3353cb597c03` |
+| Arena entrant | `release/claude-opus-5-6-claudecode-5.0.0.wasm`, 1,193,279 bytes |
+| Entrant SHA-256 | `fee9ca0e679cc1efbd14a3162f38175a037dbd5884ce11d7f517bdfc4025525d` |
+| Single-file game | `release/index.html`, 3,568,099 bytes |
+| Single-file SHA-256 | `6a4534570513c99c14232a834ec6e25348f69fdf9b64c23af8655ac984d3d2ef` |
 
 Check either file: `sha256sum -c SHA256.txt` from the `release/` folder
 (Windows: `certutil -hashfile <file> SHA256`).
@@ -99,7 +99,7 @@ checked. Deployment evidence and the strength report are in
 
 ## Upload to the Jungle Arena
 
-1. Take `release/claude-opus-5-5-claudecode-4.0.0.wasm`, or in the game's main
+1. Take `release/claude-opus-5-6-claudecode-5.0.0.wasm`, or in the game's main
    menu open **Jungle Arena entrant** and press **Download Arena .wasm**. The
    page fetches the file, checks its SHA-256 against the manifest, then saves it.
 2. Open the Arena's [Upload page](https://jungle-leaderboard.pages.dev/arena/upload/)
@@ -120,14 +120,18 @@ the entrant does on each call. Releases before 4.0.0 report the
 - **Menu:** difficulty (Easy / Medium / Hard), **first move** (Red or Blue),
   **your side** against the AI (Red or Blue), Play vs AI or Watch AI vs AI.
 - **AI thinking time:** at most **one second per move**, measured from the
-  moment the game asks for the move. Hard uses the whole second (it answers
-  sooner only when the move is forced or a win or loss is proven). Easy and
-  Medium are weakened on purpose by one documented rule: they search only 3 and
-  5 plies deep, and answer at once.
-- **Moving:** click one of your pieces (gold frame), then a highlighted square
-  (green dot = move, red ring = capture). The last move is tinted yellow.
+  moment the game asks for the move. Hard searches for 0.7 s of it and keeps
+  the rest so that a browser stall cannot make the move late (it answers sooner
+  only when the move is forced or a win or loss is proven). Easy and
+  Medium are weakened on purpose by one documented rule: they search only 2 and
+  5 plies deep, add a random whim to each move's score (large for Easy, small
+  for Medium), and answer at once.
+- **Moving:** click one of your pieces (gold ring), then a marked square (paw
+  print = move, red burst = capture). The last move is framed in yellow. Arrow
+  keys and Enter play on the board too.
 - **Undo** (`u`): back to your previous turn, vs AI only. It also cancels an AI
   that is still thinking, and steps back out of a finished game.
+- **New game:** starts over with the same settings.
 - **Flip** (`f`): turn the board around, view only.
 - **Mute** (`m`): sound effects start after your first click.
 - **AI vs AI:** Pause / Resume and a speed setting.
@@ -164,11 +168,11 @@ moves first.
 
 ```
                    rust/crates (one engine, two builds)
- jungle-core   rules, bitboards, movegen   ┐
- jungle-eval   static evaluation           ├─ vendored engine (rust/VENDORED.md)
- jungle-search PVS, TT, SEE, quiescence    ┘
- jungle-game   sides, wire types, adjudication, Arena policy, identity
- jungle-render 448x576 RGBA frames, art + font baked in at build time
+ jungle-core   rules, bitboards, movegen (vendored, rust/VENDORED.md)
+ jungle-engine PVS search, exact den tactics, neural evaluation
+ jungle-game   sides, wire types, adjudication, Arena policy, identity,
+               and net/jungle.jnn, the trained network
+ jungle-render 448x576 RGBA frames, art + fonts baked in at build time
         │                                     │
  jungle-wasm (wasm-bindgen)            jungle-arena (wit-bindgen, Component)
         │                                     │
@@ -192,6 +196,14 @@ moves first.
   `render` draws one 448 × 576 frame from the snapshot alone (an ease-out move
   animation for `progress < 1000`, then a settled board, with a result banner
   once the game is over) and never touches the strategy.
+- **The engine.** A small neural network, trained only on games this engine
+  played against itself, judges positions; a principal-variation search with a
+  transposition table looks ahead; and den races are settled exactly, plies
+  before they happen. `rust/crates/jungle-lab` is the offline workshop that
+  plays the training games, trains the network, tunes the search and runs the
+  matches. [`rust/STRENGTH.md`](rust/STRENGTH.md) records what every step was
+  worth. The 4.0.0 engine (`jungle-search`, `jungle-eval`) stays in the
+  workspace as the opponent to measure against; it does not ship.
 - **Shared code, verified.** Both builds use the same rules, search and policy
   crates. The site's test-only `aiMoveNodes` path *is* the Arena policy, and the
   tests check that the release binary chooses exactly what the native policy
@@ -208,14 +220,15 @@ npm ci
 npm run build        # site engine + Arena entrant + fixture + host bundle + CLI
 npm run dev          # http://localhost:8788  and  http://localhost:8788/conformance/
 npm run release      # build, then release/: entrant, index.html, SHA256.txt
+npm run build:art    # only after changing tools/art/ (needs Playwright's Chromium)
 ```
 
 `npm run release` is the one-command rebuild of both outputs from a clean
 checkout. Inspect the release with:
 
 ```bash
-node tools/admission.mjs release/claude-opus-5-5-claudecode-4.0.0.wasm  # the 7 Arena checks + WIT + info()
-wasm-tools component wit release/claude-opus-5-5-claudecode-4.0.0.wasm  # imports display, exports game
+node tools/admission.mjs release/claude-opus-5-6-claudecode-5.0.0.wasm  # the 7 Arena checks + WIT + info()
+wasm-tools component wit release/claude-opus-5-6-claudecode-5.0.0.wasm  # imports display, exports game
 ```
 
 | Tests | Command |
@@ -265,22 +278,24 @@ public/            the deployed site
   js/, css/        the standalone game
   arena/           build output: the entrant, manifest, WIT, host types
   conformance/     the browser conformance host (+ fixture, jco bundle)
-  assets/          tiles, pieces (red derived from blue), sounds, font, CREDITS.md
+  assets/          board, pieces, scenery, sounds, fonts, CREDITS.md (art from tools/art/)
 rust/              the workspace (see CLAUDE.md for the crate map)
 engine-python/     the Python engine: test oracle only, not shipped
 tests/             rust-independent suites: python/, js/, arena/, wasm/, e2e/,
                    golden/ corpora, fixtures/ (the brief's cases)
-tools/             build, packaging, release, admission CLI, recolor, dev server, corpus tools
+tools/             build, packaging, release, admission CLI, art/ (every picture, as code),
+                   dev server, corpus tools
 docs/              ARENA.md (contract & types), RELEASE.md (evidence), screenshots/
 ```
 
 ## Credits
 
 - Game: traditional Jungle / Dou Shou Qi ([rules](https://en.wikipedia.org/wiki/Jungle_(board_game))).
-- **Model: Claude-Opus-5.5 (Anthropic), on Anthropic's own service. Code agent:
+- **Model: Claude-Opus-5.6 (Anthropic), on Anthropic's own service. Code agent:
   ClaudeCode (Anthropic).** The game's menu and the entrant's `info()` say the
-  same. The vendored Rust engine was developed in the desktop project, also
+  same. The vendored rules crate was developed in the desktop project, also
   with Claude Code.
-- Art and sounds are the project's own, from the desktop game. The red pieces
-  are derived from the blue ones. Font: Atkinson Hyperlegible (SIL OFL 1.1).
+- Art, the Jungle Cut lettering and the network are this project's own; the
+  sounds come from its desktop game. Caption font: Atkinson Hyperlegible (SIL
+  OFL 1.1).
   Details are in [`public/assets/CREDITS.md`](public/assets/CREDITS.md).

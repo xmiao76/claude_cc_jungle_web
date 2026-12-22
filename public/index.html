@@ -5,38 +5,59 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jungle — Dou Shou Qi</title>
   <meta name="description" content="Play Jungle (Dou Shou Qi) against a strong AI, entirely in your browser, and download the same engine as a single WebAssembly file for the Jungle Arena.">
-  <link rel="icon" href="assets/tiles/icon.png">
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="theme-color" content="#09322a">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/menu.css">
+  <link rel="stylesheet" href="css/game.css">
+  <link rel="stylesheet" href="css/sheets.css">
 </head>
-<body>
+<body data-screen="loading">
 
-  <!-- Loading -->
-  <div id="loading-overlay" class="overlay">
-    <div class="card">
-      <h1>Jungle <span class="subtitle">Dou Shou Qi</span></h1>
-      <div class="progress" role="progressbar" aria-labelledby="loading-stage"
-           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-        <div id="loading-bar" class="progress-bar"></div>
-      </div>
-      <p id="loading-stage" aria-live="polite">Starting…</p>
-    </div>
+  <!-- Icons, cut from the same paper as everything else. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-again" viewBox="0 0 24 24"><path d="M12.300 0.500 L19.500 6.200 L12 11.600 L12.200 8 C8.600 7.800 6.200 10.200 6.300 13.200 C6.500 16.300 9 18.300 12.200 18.200 C15.400 18 17.600 15.800 17.500 12.600 L21.600 12.400 C22 18.200 17.800 22.300 12.300 22.400 C6.400 22.500 2.200 18.600 2.100 13.300 C2 8 6.200 4 12 4Z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9.500 2 L2 9 L10 16 L9.600 11.600 C14 11 17 13 17.500 21 L21.500 20.600 C22.500 11.500 17.500 6 9.400 6.500Z"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M7 2 L1.500 9 L5 8.700 L5.200 21 L9 20.800 L8.800 8.500 L12.500 8.200Z M17 22 L22.500 15 L19 15.300 L18.800 3 L15 3.200 L15.200 15.500 L11.500 15.800Z"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M2 8.500 L6.500 8 L12.500 3 L12 21 L6.500 16.200 L1.800 15.800Z M15 8 C17 10 17 14 15 16 L16.800 17.600 C20 14.500 20 9.500 16.800 6.400Z M18.200 4.800 C22 8.500 22 15.500 18.200 19.200 L20 20.600 C24.800 16 24.800 8 20 3.400Z"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M2 8.500 L6.500 8 L12.500 3 L12 21 L6.500 16.200 L1.800 15.800Z M15.500 8.600 L17.300 7 L19.300 10 L21.600 7.200 L23.200 8.800 L20.800 12 L23.400 15.200 L21.600 16.800 L19.200 13.800 L17 16.800 L15.300 15.200 L17.700 12Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M4.500 3 L10 3.400 L9.600 21 L4 20.600Z M14 3.200 L19.600 3 L20 20.800 L14.300 21Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 2.500 L21.500 11.600 L5.400 21.800Z"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M2 4 L11.500 11.300 L11.800 4.200 L23 12.200 L11.600 20.200 L11.800 13 L2.400 20.400Z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 4 L21 3.500 L20.600 7.800 L3.200 8Z M3.200 10 L20.800 10.200 L21 14.200 L3 14Z M3 16.200 L20.600 16 L21 20.400 L3.400 20Z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M9.600 2 L14.600 2.300 L14.400 9.500 L19.500 9.300 L12 17 L4.400 9.600 L9.500 9.700Z M3 18.500 L21 18.200 L21.200 22 L2.800 21.800Z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4 C6 2.500 9 3 11.300 5 L11 21 C8.500 19 6 18.600 2.200 19.800Z M22 4 C18 2.500 15 3 12.700 5 L13 21 C15.500 19 18 18.600 21.800 19.800Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M4.500 2.500 L12 9 L19 2.300 L22 5.200 L15.200 12 L21.800 19.300 L18.700 22 L11.900 15.200 L5 21.800 L2.200 18.800 L8.800 12 L2 5Z"/></symbol>
+  </svg>
+
+  <!-- The jungle behind every screen. The curtains part as the game loads. -->
+  <div id="scene" aria-hidden="true">
+    <div class="glade"></div>
+    <div class="leaves left"></div>
+    <div class="leaves right"></div>
   </div>
 
-  <!-- Main menu -->
-  <div id="menu-overlay" class="overlay" hidden>
-    <div class="card menu">
-      <h1>Jungle <span class="subtitle">Dou Shou Qi</span></h1>
-      <p id="id-title" class="byline">—</p>
-      <dl id="identity" class="identity">
-        <div><dt>Version</dt><dd id="id-version">—</dd></div>
-        <div><dt>Model</dt><dd id="id-model">—</dd></div>
-        <div><dt>Code agent</dt><dd id="id-agent">—</dd></div>
-        <div id="id-platform-row" hidden><dt>Platform</dt><dd id="id-platform">—</dd></div>
-        <div><dt>Engine</dt><dd id="id-engine">—</dd></div>
-        <div><dt>Runtime</dt><dd id="id-runtime">—</dd></div>
-        <div><dt>Source</dt><dd><a id="id-github" class="ext-link" target="_blank" rel="noopener noreferrer">—</a></dd></div>
-      </dl>
+  <!-- Loading -->
+  <main id="loading-overlay" class="overlay">
+    <h1 class="wordmark" aria-label="Jungle"><span aria-hidden="true">J</span><span aria-hidden="true">U</span><span aria-hidden="true">N</span><span aria-hidden="true">G</span><span aria-hidden="true">L</span><span aria-hidden="true">E</span></h1>
+    <p class="tagline">Dou Shou Qi, the game of fighting animals</p>
+    <div class="progress" role="progressbar" aria-labelledby="loading-stage"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="loading-bar" class="progress-bar"></div>
+    </div>
+    <p id="loading-stage" aria-live="polite">Starting…</p>
+  </main>
 
+  <!-- Main menu -->
+  <main id="menu-overlay" class="overlay" hidden>
+    <div class="menu-stage">
+      <h1 class="wordmark" aria-label="Jungle"><span aria-hidden="true">J</span><span aria-hidden="true">U</span><span aria-hidden="true">N</span><span aria-hidden="true">G</span><span aria-hidden="true">L</span><span aria-hidden="true">E</span></h1>
+      <p class="tagline">Dou Shou Qi, the game of fighting animals</p>
+      <ol id="parade" class="parade" aria-label="The animals, weakest to strongest"></ol>
+      <p class="parade-note">Each animal captures its equals and everything to its left. The rat also takes the elephant.</p>
+    </div>
+
+    <div class="sheet-wrap menu-wrap"><section class="sheet menu" aria-label="New game">
       <div class="menu-row">
         <span class="label" id="lbl-diff">Difficulty</span>
         <div class="segmented" role="group" aria-labelledby="lbl-diff">
@@ -45,150 +66,213 @@
           <button class="diff-btn" data-d="2">Hard</button>
         </div>
       </div>
-
       <div class="menu-row">
-        <span class="label" id="lbl-first">First move</span>
-        <div class="segmented" role="group" aria-labelledby="lbl-first">
-          <button class="first-btn active" data-side="red"><span class="dot red"></span>Red</button>
-          <button class="first-btn" data-side="blue"><span class="dot blue"></span>Blue</button>
+        <span class="label" id="lbl-side">You play</span>
+        <div class="segmented" role="group" aria-labelledby="lbl-side">
+          <button class="side-btn active" data-side="red"><span class="chip red"></span>Red</button>
+          <button class="side-btn" data-side="blue"><span class="chip blue"></span>Blue</button>
         </div>
       </div>
-
       <div class="menu-row">
-        <span class="label" id="lbl-side">You play (vs AI)</span>
-        <div class="segmented" role="group" aria-labelledby="lbl-side">
-          <button class="side-btn active" data-side="red"><span class="dot red"></span>Red</button>
-          <button class="side-btn" data-side="blue"><span class="dot blue"></span>Blue</button>
+        <span class="label" id="lbl-first">Moves first</span>
+        <div class="segmented" role="group" aria-labelledby="lbl-first">
+          <button class="first-btn active" data-side="red"><span class="chip red"></span>Red</button>
+          <button class="first-btn" data-side="blue"><span class="chip blue"></span>Blue</button>
         </div>
       </div>
       <p id="who-first" class="hint" aria-live="polite"></p>
 
-      <button id="btn-start-hva" class="primary">▶ Play vs AI</button>
-      <button id="btn-start-ava" class="secondary">🤖 Watch AI vs AI</button>
+      <div class="menu-go">
+        <button id="btn-start-hva" class="cut primary">Play the AI</button>
+        <button id="btn-start-ava" class="cut secondary">Watch AI vs AI</button>
+      </div>
+      <div class="menu-more">
+        <button id="btn-howto" class="link"><svg><use href="#i-book"/></svg>How to play</button>
+        <button id="btn-arena" class="link"><svg><use href="#i-download"/></svg>Download Arena .wasm</button>
+      </div>
 
-      <details class="rules">
-        <summary>How to play</summary>
-        <div>
-          <p><b>Win</b> by moving any piece into the opponent's <b>den</b> (the
-          crown square), or by capturing <b>every</b> enemy piece. A player who
-          has <b>no legal move</b> on their turn loses.</p>
-          <p><b>Draws:</b> the game is drawn when the <b>same position occurs
-          for the third time</b> — the same pieces on the same squares, with the
-          same side to move, at any point in the game — and after <b>100
-          plies</b> (50 moves each) in a row without a capture. Shuffling back
-          and forth repeats positions: when you are ahead, vary your moves; when
-          you are behind, a repetition can save the game.</p>
-          <p><b>Moving:</b> Red is at the bottom and Blue at the top; the menu
-          chooses who moves first. Click one of your pieces, then a highlighted
-          square: a <b>green dot</b> is a move, a <b>red ring</b> a capture, and
-          the gold frame shows your selection. Pieces step one square up, down,
-          left or right, never diagonally. The last move is tinted yellow.</p>
-          <p><b>Ranks</b>, strong to weak: Elephant, Lion, Tiger, Leopard, Wolf,
-          Dog, Cat, Rat. A piece captures an enemy of <b>equal or lower</b> rank,
-          with one exception: the <b>Rat captures the Elephant</b>, and the
-          Elephant can never capture the Rat.</p>
-          <ul>
-            <li><b>Rivers</b> (blue squares): only the <b>Rat</b> swims. A swimming
-            Rat cannot be attacked from land and cannot attack onto land; it can
-            capture another Rat in the water.</li>
-            <li><b>Jumps:</b> the <b>Lion</b> leaps straight across a river,
-            sideways (2 water squares) or lengthways (3); the <b>Tiger</b> only
-            sideways (exactly 2). It lands on the first land square beyond and
-            may capture there. <b>Any Rat</b> in the water on the way blocks the
-            jump.</li>
-            <li><b>Traps</b> (the brown squares around each den): a piece standing
-            on an <i>enemy</i> trap has rank zero. Any enemy piece can capture it,
-            and it cannot capture an untrapped piece as it steps out. Your own
-            traps never weaken you.</li>
-            <li><b>Dens:</b> you can never enter your own den.</li>
-          </ul>
-          <p><b>Difficulty:</b> the AI thinks for at most one second a move.
-          <b>Hard</b> uses the whole second (sooner only when its move is forced
-          or the game is decided); <b>Easy</b> and <b>Medium</b> look 3 and 5
-          half-moves ahead and answer at once.</p>
-          <p><b>Buttons:</b> <b>Undo</b> takes back your last move and the AI's
-          reply (vs AI only; it also cancels an AI that is still thinking).
-          <b>Flip</b> turns the board around without changing the game.
-          <b>Mute</b> silences move, capture and win sounds, which start after
-          your first click. AI vs AI can be paused and sped up.</p>
-        </div>
-      </details>
-
-      <details class="arena" id="arena-panel">
-        <summary>Jungle Arena entrant</summary>
-        <div>
-          <p>The same engine, packed into one WebAssembly Component that plays
-          and draws its own board in the
-          <a href="https://jungle-leaderboard.pages.dev/arena/" target="_blank" rel="noopener">Jungle Arena</a>.</p>
-          <dl class="identity small" id="arena-meta"></dl>
-          <p class="sha"><span class="label">SHA-256</span> <code id="arena-sha">—</code></p>
-          <button id="btn-download" class="primary" disabled>⬇ Download Arena .wasm</button>
-          <p id="download-status" class="hint" aria-live="polite"></p>
-          <ol class="steps">
-            <li>Open the Arena's <a href="https://jungle-leaderboard.pages.dev/arena/upload/" target="_blank" rel="noopener">Upload page</a>.</li>
-            <li>Choose the downloaded <code>.wasm</code> file.</li>
-            <li>Wait for every admission stage to pass.</li>
-            <li>Pick <b>Play in left seat</b> or <b>Play in right seat</b>.</li>
-          </ol>
-          <p class="hint site-only">Try it locally first in the
-          <a href="conformance/">conformance host</a>, which runs the Arena's
-          admission checks and full matches in this browser.</p>
-        </div>
-      </details>
-
-      <p class="hint credits">Art and sounds: the project's own, from the desktop
-        game · font: Atkinson Hyperlegible (SIL OFL)<span class="site-only"> ·
-        <a href="assets/CREDITS.md">credits</a></span></p>
-    </div>
-  </div>
+      <div class="colophon">
+        <p id="id-title" class="byline">—</p>
+        <dl id="identity" class="identity">
+          <div><dt>Model</dt><dd id="id-model">—</dd></div>
+          <div><dt>Code agent</dt><dd id="id-agent">—</dd></div>
+          <div id="id-platform-row" hidden><dt>Platform</dt><dd id="id-platform">—</dd></div>
+          <div><dt>Version</dt><dd id="id-version">—</dd></div>
+          <div><dt>Engine</dt><dd id="id-engine">—</dd></div>
+          <div><dt>Runtime</dt><dd id="id-runtime">—</dd></div>
+          <div><dt>Source</dt><dd><a id="id-github" class="ext-link" target="_blank" rel="noopener noreferrer">—</a></dd></div>
+        </dl>
+      </div>
+    </section></div>
+  </main>
 
   <!-- Game -->
-  <div id="game-area" hidden>
-    <canvas id="board" width="448" height="576" role="img" aria-label="Jungle board"></canvas>
-    <aside id="panel">
-      <h2>Jungle</h2>
-      <p id="game-byline" class="byline"></p>
-      <p id="game-sub" class="hint"></p>
+  <main id="game-area" hidden>
+    <section class="rosters" aria-label="Players">
+      <div class="roster" id="roster-top"></div>
+      <div class="roster" id="roster-bottom"></div>
+    </section>
+
+    <div class="board-frame">
+      <div class="files" id="files-top" aria-hidden="true"></div>
+      <div class="ranks" id="ranks-left" aria-hidden="true"></div>
+      <canvas id="board" width="448" height="576" tabindex="0" role="application"
+              aria-label="Jungle board. Arrow keys move the marker, Enter selects a piece and then a square."
+              aria-describedby="status-text"></canvas>
+      <div class="ranks" id="ranks-right" aria-hidden="true"></div>
+      <div class="files" id="files-bottom" aria-hidden="true"></div>
+    </div>
+
+    <p id="board-live" class="unseen" aria-live="polite"></p>
+    <div class="sheet-wrap panel-wrap"><aside id="panel" class="sheet">
       <div id="status" aria-live="polite">
-        <span id="status-spinner" class="spinner small" hidden></span>
+        <span id="status-spinner" class="spinner" hidden></span>
         <span id="status-text">—</span>
       </div>
+      <p id="game-sub" class="hint"></p>
       <div class="buttons">
-        <button id="btn-undo">↩ Undo</button>
-        <button id="btn-flip">⇅ Flip board</button>
-        <button id="btn-mute" aria-pressed="false">🔊 Mute</button>
-        <button id="btn-pause" hidden>⏸ Pause</button>
-        <button id="btn-speed" hidden>⏩ Speed: normal</button>
-        <button id="btn-menu">☰ Menu</button>
+        <button id="btn-undo"><svg><use href="#i-undo"/></svg><span>Undo</span></button>
+        <button id="btn-pause" hidden><svg><use id="pause-icon" href="#i-pause"/></svg><span id="pause-label">Pause</span></button>
+        <button id="btn-speed" hidden><svg><use href="#i-speed"/></svg><span id="speed-label">Speed: normal</span></button>
+        <button id="btn-restart"><svg><use href="#i-again"/></svg><span>New game</span></button>
+        <button id="btn-flip"><svg><use href="#i-flip"/></svg><span>Flip board</span></button>
+        <button id="btn-mute"><svg><use id="mute-icon" href="#i-sound"/></svg><span id="mute-label">Mute</span></button>
+        <button id="btn-menu"><svg><use href="#i-menu"/></svg><span>Menu</span></button>
       </div>
-      <div class="captured">
-        <div><span class="dot red"></span>Red lost: <span id="captured-red">—</span></div>
-        <div><span class="dot blue"></span>Blue lost: <span id="captured-blue">—</span></div>
-        <div>No-capture plies: <span id="quiet-count">0</span> / 100</div>
+      <div class="quiet" id="quiet">
+        <span>Moves without a capture</span><span><b id="quiet-count">0</b> of 100</span>
+        <div class="quiet-track"><div id="quiet-bar"></div></div>
       </div>
-      <h3>Moves</h3>
+      <h2>Moves</h2>
       <ol id="history-list"></ol>
-    </aside>
-  </div>
+      <p id="game-byline" class="byline"></p>
+    </aside></div>
+  </main>
 
   <!-- Game over -->
-  <div id="gameover-overlay" class="overlay translucent" hidden>
-    <div class="card">
-      <h1 id="gameover-title"></h1>
-      <p id="gameover-sub"></p>
-      <button id="btn-again" class="primary">Play again</button>
-      <button id="btn-review" class="secondary">Look at the board</button>
-      <button id="btn-tomenu" class="secondary">Main menu</button>
+  <div id="gameover-overlay" class="overlay translucent" role="dialog" aria-modal="true" aria-labelledby="gameover-title" hidden>
+    <div id="confetti" aria-hidden="true"></div>
+    <div class="result">
+      <div id="result-heads" class="result-heads" aria-hidden="true"></div>
+      <div class="result-sign">
+        <h1 id="gameover-title"></h1>
+        <p id="gameover-sub"></p>
+      </div>
+      <div class="result-go">
+        <button id="btn-again" class="cut primary">Play again</button>
+        <button id="btn-review" class="cut secondary">See the board</button>
+        <button id="btn-tomenu" class="cut secondary">Main menu</button>
+      </div>
     </div>
   </div>
 
-  <!-- Fatal error -->
-  <div id="error-overlay" class="overlay" hidden>
-    <div class="card">
-      <h1>Something went wrong</h1>
-      <p id="error-text"></p>
-      <button id="btn-reload" class="primary">Reload</button>
+  <!-- How to play -->
+  <dialog id="howto-dialog" class="big-sheet" aria-labelledby="howto-h">
+    <header><h2 id="howto-h">How to play</h2>
+      <button class="close" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div class="sheet-body rules">
+      <section class="lesson">
+        <canvas data-diagram="den" role="img" aria-label="A red wolf one step from the blue den"></canvas>
+        <div><h3>Reach the den</h3>
+          <p><b>Win</b> by moving any piece into the other side's <b>den</b>, the lit
+          cave with a star, or by capturing <b>every</b> enemy piece. A player who has
+          <b>no legal move</b> on their turn loses. You can never enter your own den.</p></div>
+      </section>
+      <section class="lesson">
+        <canvas data-diagram="moves" role="img" aria-label="A selected red tiger with its moves and a capture marked"></canvas>
+        <div><h3>Move one square</h3>
+          <p>Red starts at the bottom and Blue at the top; the menu chooses who moves
+          first. Click one of your pieces, then a marked square. Pieces step up, down,
+          left or right, never diagonally. A <b>pale paw print</b> is a move, a <b>red
+          burst</b> a capture, and the <b>gold ring</b> your selected piece. The last
+          move is framed in yellow.</p></div>
+      </section>
+      <section class="lesson wide">
+        <h3>Strong beats weak</h3>
+        <ol id="ladder" class="ladder" aria-label="Ranks, strongest first"></ol>
+        <p>A piece captures an enemy of <b>equal or lower</b> rank. One exception: the
+        <b>rat captures the elephant</b>, and the elephant can never capture the rat.</p>
+      </section>
+      <section class="lesson">
+        <canvas data-diagram="river" role="img" aria-label="A red rat swimming in the river next to a blue rat"></canvas>
+        <div><h3>Only the rat swims</h3>
+          <p>No other animal enters the <b>river</b>. A swimming rat cannot be attacked
+          from land and cannot attack onto land; it can capture another rat in the
+          water.</p></div>
+      </section>
+      <section class="lesson">
+        <canvas data-diagram="jump" role="img" aria-label="A red lion leaping lengthways over three water squares, with its other moves marked"></canvas>
+        <div><h3>Lion and tiger leap</h3>
+          <p>The <b>lion</b> leaps straight across a river, sideways over 2 water squares or
+          lengthways over 3. The <b>tiger</b> leaps only sideways, over exactly 2. They land on
+          the first land square beyond and may capture there. <b>Any rat</b> in the
+          water on the way blocks the leap.</p></div>
+      </section>
+      <section class="lesson">
+        <canvas data-diagram="trap" role="img" aria-label="A blue elephant caught in a red trap next to a red cat"></canvas>
+        <div><h3>Traps take all strength</h3>
+          <p>The toothed pits around each den are <b>traps</b>. A piece standing on an
+          <i>enemy</i> trap has rank zero: any enemy piece can capture it, and it cannot
+          capture an untrapped piece as it steps out. Your own traps never weaken you.</p></div>
+      </section>
+      <section class="lesson">
+        <canvas data-diagram="draw" role="img" aria-label="Two pieces stepping back and forth"></canvas>
+        <div><h3>Draws</h3>
+          <p>The game is drawn when the <b>same position occurs for the third time</b> (the
+          same pieces on the same squares, with the same side to move, at any point in
+          the game) and after <b>100 plies</b>, 50 moves each, in a row without a capture.
+          Shuffling back and forth repeats positions: when you are ahead, vary your
+          moves; when you are behind, a repetition can save the game.</p></div>
+      </section>
+      <section class="lesson wide">
+        <h3>The game's controls</h3>
+        <p><b>Difficulty:</b> the AI thinks for at most one second a move. <b>Hard</b> uses
+        the whole second, sooner only when its move is forced or the game is decided.
+        <b>Medium</b> looks 5 half-moves ahead and <b>Easy</b> only 2; both answer at once,
+        and both stray from the best move on purpose, Easy much more often.</p>
+        <p><b>New game</b> starts over with the same settings. <b>Undo</b> takes back your last move and the AI's reply; it also cancels an
+        AI that is still thinking. It is there only when you play the AI. <b>Flip board</b> turns the view around
+        without changing the game. <b>Mute</b> silences the sounds, which start after your
+        first click. A game between two AIs can be <b>paused</b> and sped up.</p>
+        <p><b>Keys:</b> arrow keys and <kbd>Enter</kbd> play on the board, <kbd>U</kbd> undo,
+        <kbd>F</kbd> flip, <kbd>M</kbd> mute, <kbd>Esc</kbd> clears the selection.</p>
+      </section>
     </div>
+  </dialog>
+
+  <!-- Arena entrant -->
+  <dialog id="arena-dialog" class="big-sheet arena" aria-labelledby="arena-h">
+    <header><h2 id="arena-h">Jungle Arena entrant</h2>
+      <button class="close" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div class="sheet-body">
+      <p>The same engine, packed into one WebAssembly file that plays and draws its own
+      board in the <a href="https://jungle-leaderboard.pages.dev/arena/" target="_blank" rel="noopener">Jungle Arena</a>.</p>
+      <button id="btn-download" class="cut primary" disabled>Download Arena .wasm</button>
+      <p id="download-status" class="hint" aria-live="polite"></p>
+      <ol class="steps">
+        <li>Open the Arena's <a href="https://jungle-leaderboard.pages.dev/arena/upload/" target="_blank" rel="noopener">Upload page</a>.</li>
+        <li>Choose the downloaded <code>.wasm</code> file.</li>
+        <li>Wait for every admission stage to pass.</li>
+        <li>Pick <b>Play in left seat</b> or <b>Play in right seat</b>.</li>
+      </ol>
+      <p class="hint site-only">Try it here first in the <a href="conformance/">conformance
+      host</a>, which runs the Arena's admission checks and full matches in this browser.</p>
+      <dl class="identity" id="arena-meta"></dl>
+      <p class="sha"><span class="label">SHA-256</span> <code id="arena-sha">—</code></p>
+      <p class="hint credits">Art, lettering and sounds are this project's own. Captions are
+      set in Atkinson Hyperlegible (SIL OFL).<span class="site-only">
+      <a href="assets/CREDITS.md">Credits</a></span></p>
+      <details class="hint licence"><summary>Font licence</summary><pre id="font-licence"></pre></details>
+    </div>
+  </dialog>
+
+  <!-- Fatal error -->
+  <div id="error-overlay" class="overlay translucent" role="alertdialog" aria-labelledby="error-h" hidden>
+    <div class="sheet-wrap"><div class="sheet error">
+      <h2 id="error-h">The game stopped</h2>
+      <p id="error-text"></p>
+      <button id="btn-reload" class="cut primary">Reload</button>
+    </div></div>
   </div>
 
   <script type="module" src="js/main.js"></script>

@@ -10,6 +10,10 @@ import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
 import { BOARD_REASONS } from '../../public/conformance/lib/referee.mjs';
+import { MOVE_TIME_LIMIT_MS, REPLY_RESERVE_MS } from '../../public/js/game-controller.js';
+
+/** What a Hard search gets of its second, and spends unless the move is settled. */
+const HARD_SEARCH_MS = MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS;
 
 async function waitForMenu(page) {
   await page.goto('/');
@@ -34,15 +38,15 @@ test('loads with progress, shows identity, and enables controls', async ({ page 
   await waitForMenu(page);
   await expect(page.locator('#error-overlay')).toBeHidden();
   // The identity agreed for this program, from the engine's own constants.
-  await expect(page.locator('#id-title')).toHaveText('Claude-Opus-5.5 · ClaudeCode');
-  await expect(page.locator('#game-byline')).toHaveText('Claude-Opus-5.5 · ClaudeCode');
-  await expect(page).toHaveTitle('Jungle — Claude-Opus-5.5 · ClaudeCode');
-  await expect(page.locator('#id-model')).toHaveText('Claude-Opus-5.5');
+  await expect(page.locator('#id-title')).toHaveText('Claude-Opus-5.6 · ClaudeCode');
+  await expect(page.locator('#game-byline')).toHaveText('Claude-Opus-5.6 · ClaudeCode');
+  await expect(page).toHaveTitle('Jungle — Claude-Opus-5.6 · ClaudeCode');
+  await expect(page.locator('#id-model')).toHaveText('Claude-Opus-5.6');
   await expect(page.locator('#id-agent')).toHaveText('ClaudeCode');
   await expect(page.locator('#id-platform-row')).toBeVisible();
   await expect(page.locator('#id-platform')).toHaveText('official');
   await expect(page.locator('#id-version')).toHaveText(/^\d+\.\d+\.\d+$/);
-  await expect(page.locator('#id-engine')).toContainText('jungle-search');
+  await expect(page.locator('#id-engine')).toContainText('jungle-engine');
   await expect(page.locator('#id-runtime')).toContainText('WebAssembly');
   await expect(page.locator('#id-runtime')).toContainText('in a Web Worker');
   // The platform row shows only when there is a platform (the brief: "when
@@ -83,7 +87,7 @@ test('human move by clicks gets an AI reply; undo, flip and mute work', async ({
 
   // Mute toggles and is announced.
   await page.click('#btn-mute');
-  await expect(page.locator('#btn-mute')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#mute-label')).toHaveText('Unmute');
 
   await expect(page.locator('#btn-undo')).toBeEnabled();
   await page.click('#btn-undo');
@@ -142,10 +146,21 @@ test('undo while the AI is thinking cancels the search at once', async ({ page }
   expect(await page.evaluate(() => window.__jungle.app.renderer.flipped)).toBe(true);
   await page.click('#btn-flip');
 
-  const t0 = Date.now();
+  // Timed in the page, from the press to the board going back, so the test
+  // driver's own time to find and press the button does not count.
+  await page.evaluate(() => {
+    document.getElementById('btn-undo').addEventListener('click', () => {
+      const pressed = performance.now();
+      const look = () => {
+        if (window.__jungle.state.plyCount === 0) window.__undoneMs = performance.now() - pressed;
+        else setTimeout(look, 5);
+      };
+      look();
+    }, { once: true, capture: true });
+  });
   await page.click('#btn-undo');
   await expect.poll(() => ply(page)).toBe(0);
-  expect(Date.now() - t0).toBeLessThan(2_000);
+  expect(await page.evaluate(() => window.__undoneMs)).toBeLessThan(1_500);
   await expect(page.locator('#status-text')).toHaveText('Your turn (Red)');
   // The cancelled search's reply never lands: its worker is gone.
   await page.waitForTimeout(1_500);
@@ -238,14 +253,14 @@ test('a complete AI-vs-AI game through the UI', async ({ page }) => {
 test('Download Arena .wasm saves bytes whose SHA-256 matches the manifest', async ({ page, request }) => {
   await waitForMenu(page);
   const manifest = await (await request.get('/arena/manifest.json')).json();
-  await page.locator('#arena-panel summary').click();
+  await page.click('#btn-arena');
   await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
-  await expect(page.locator('#arena-meta')).toContainText('Claude-Opus-5.5 · ClaudeCode');
+  await expect(page.locator('#arena-meta')).toContainText('Claude-Opus-5.6 · ClaudeCode');
   await expect(page.locator('#arena-meta')).toContainText('desktop-jungle-v2');
   await expect(page.locator('#arena-meta')).toContainText('Model platform');
   await expect(page.locator('#arena-meta')).toContainText('official');
   await expect(page.locator('#arena-file')).toHaveText(manifest.file);
-  expect(manifest.file).toBe(`claude-opus-5-5-claudecode-${manifest.metadata.gameVersion}.wasm`);
+  expect(manifest.file).toBe(`claude-opus-5-6-claudecode-${manifest.metadata.gameVersion}.wasm`);
   expect(manifest.metadata.githubUrl).toBe(GITHUB_URL);
   await expect(page.locator('#arena-meta a')).toHaveAttribute('href', GITHUB_URL);
   await expect(page.locator('#arena-meta')).toContainText(GITHUB_URL);
@@ -267,7 +282,7 @@ test('records cold load and AI response time per difficulty', async ({ page }, t
   const t0 = Date.now();
   await waitForMenu(page);
   const coldLoadMs = Date.now() - t0;
-  const timings = await page.evaluate(async () => {
+  const timings = await page.evaluate(async (searchMs) => {
     const client = window.__jungle.app.client;
     const out = {};
     for (const d of [0, 1, 2]) {
@@ -275,17 +290,17 @@ test('records cold load and AI response time per difficulty', async ({ page }, t
       // As the controller asks: a deadline one second (less its reply
       // reserve) after the request.
       const t = performance.now();
-      const res = await client.aiMove({ deadline: Date.now() + 1000 - 100 });
+      const res = await client.aiMove({ deadline: Date.now() + searchMs });
       out[['easy', 'medium', 'hard'][d]] = { ms: Math.round(performance.now() - t), depth: res.search.depth, nodes: res.search.nodes };
     }
     return out;
-  });
+  }, HARD_SEARCH_MS);
   // Outside test-results/, which Playwright clears on every run.
   mkdirSync('reports', { recursive: true });
   writeFileSync(`reports/timings-${browserName}.json`,
     JSON.stringify({ browser: browserName, coldLoadMs, bootMs: await page.evaluate(() => window.__jungle.bootMs), ai: timings }, null, 2));
   expect(timings.hard.ms).toBeLessThanOrEqual(1_000);
-  expect(timings.hard.ms).toBeGreaterThan(800); // Hard spends its second
+  expect(timings.hard.ms).toBeGreaterThan(HARD_SEARCH_MS - 50); // Hard spends its time
 });
 
 // jungle_prompt.md, milestone 2: every Hard move in a full game arrives within
@@ -316,7 +331,8 @@ test('every Hard move of a full AI-vs-AI game arrives within one second', async 
   };
   mkdirSync('reports', { recursive: true });
   writeFileSync(`reports/hard-game-${report.browser}.json`, JSON.stringify(report, null, 2));
-  expect(report.overOneSecond, `slowest ${report.maxMs} ms`).toBe(0);
-  // ...and Hard uses its second: only forced moves and proven results come early.
-  expect(report.medianMs).toBeGreaterThan(800);
+  const late = latencies.flatMap((ms, i) => (ms > 1000 ? [`move ${i + 1}: ${ms} ms`] : []));
+  expect(late).toEqual([]);
+  // ...and Hard uses its search time: only forced moves and proven results come early.
+  expect(report.medianMs).toBeGreaterThan(HARD_SEARCH_MS - 50);
 });

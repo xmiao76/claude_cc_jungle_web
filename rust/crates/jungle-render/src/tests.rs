@@ -1,40 +1,45 @@
 use super::*;
+use crate::text::{glyph, text_width};
 use jungle_game::adjudicate::{apply, forfeit, legal_moves};
 use jungle_game::wire::PlyMove;
 
-/// Identify the piece drawn in a display cell by template matching against
-/// every sprite, using only the sprite's opaque pixels above the caption. The
-/// last-move tint is drawn *under* the pieces, so it cannot disturb them.
+/// Identify the piece drawn in a display cell by matching it against every
+/// token, on the opaque pixels of the token's disc. The marks under a piece
+/// show only around its edge, so they cannot disturb the match.
 pub(crate) fn classify(frame: &[u8], cell: usize) -> Option<WirePiece> {
+    static ART: std::sync::OnceLock<Art> = std::sync::OnceLock::new();
+    let art = ART.get_or_init(Art::unpack);
     let (x, y) = cell_origin(cell);
     let mut best: Option<(f64, WirePiece)> = None;
-    for (side_idx, side) in [Side::Red, Side::Blue].into_iter().enumerate() {
+    for owner in [Side::Red, Side::Blue] {
         for rank in 1..=8u8 {
-            let sprite = PIECES[side_idx][(rank - 1) as usize];
+            let piece = WirePiece { owner, rank };
+            let token = art.token(owner, rank).unwrap().pixels;
             let (mut diff, mut n) = (0f64, 0usize);
-            for row in 0..38 {
-                for col in 0..PIECE_PX {
-                    let i = (row * PIECE_PX + col) * 4;
-                    if sprite[i + 3] < 250 {
+            for row in 5..48 {
+                for col in 5..CELL - 5 {
+                    let i = (row * CELL + col) * 4;
+                    if token[i + 3] < 255 {
                         continue;
                     }
-                    let fx = x as usize + PIECE_INSET + col;
-                    let fy = y as usize + PIECE_INSET + row;
-                    let f = (fy * WIDTH + fx) * 4;
+                    let f = ((y as usize + row) * WIDTH + x as usize + col) * 4;
                     for k in 0..3 {
-                        diff += (frame[f + k] as f64 - sprite[i + k] as f64).abs();
+                        diff += (frame[f + k] as f64 - token[i + k] as f64).abs();
                     }
                     n += 3;
                 }
             }
             let score = diff / n.max(1) as f64;
-            if best.map_or(true, |(s, _)| score < s) {
-                best = Some((score, WirePiece { owner: side, rank }));
+            if best.is_none_or(|(s, _)| score < s) {
+                best = Some((score, piece));
             }
         }
     }
-    best.filter(|(s, _)| *s < 6.0).map(|(_, p)| p)
+    best.filter(|(s, _)| *s < 2.0).map(|(_, p)| p)
 }
+
+/// The paper inside the sign's stitched border.
+const SIGN_WIDTH: i32 = 360;
 
 fn play(first: Side, n: usize) -> Snapshot {
     let mut s = Snapshot::opening(first);
@@ -248,10 +253,7 @@ fn the_footer_carries_the_title_and_fits_the_banner() {
     );
     assert_eq!(line.as_str(), expected);
     let width = text_width(&FONT_LABEL, line.as_str());
-    assert!(
-        width <= WIDTH as i32 - 16,
-        "{width} px is wider than the banner"
-    );
+    assert!(width <= SIGN_WIDTH, "{width} px is wider than the banner");
     // Every character of the footer has a glyph: nothing silently vanishes.
     for ch in line.as_str().chars() {
         assert!(glyph(&FONT_LABEL, ch).is_some(), "no glyph for {ch:?}");
@@ -266,7 +268,7 @@ fn reason_lines_are_sanitized_whole_characters() {
     let long = format!("{}·", "x".repeat(63));
     assert_eq!(sanitized(&long).as_str(), "x".repeat(63));
     let reason = sanitized("forfeit: the opponent chose an invalid move");
-    assert!(text_width(&FONT_LABEL, reason.as_str()) <= WIDTH as i32 - 16);
+    assert!(text_width(&FONT_REASON, reason.as_str()) <= SIGN_WIDTH);
 }
 
 #[test]
@@ -318,9 +320,49 @@ fn golden_frames() {
 }
 
 // Opening, opening flipped, and a mid-animation frame of a five-ply game. Looked
-// at before pinning (v3.0.0).
+// at before pinning (v5.0.0, with `examples/frames.rs`).
 const GOLDEN: [u64; 3] = [
-    0x0a43_bac5_7ba4_6e7b,
-    0x555c_09fe_5d37_5bb7,
-    0xf5d4_3507_9814_0591,
+    0x0e19_8eb1_741f_813a,
+    0xa0d3_e0cd_890d_3dbe,
+    0xb26c_f2bb_c6ce_52a3,
 ];
+
+#[test]
+fn the_result_words_fit_the_sign_in_the_display_face() {
+    for title in ["RED WINS", "BLUE WINS", "DRAW", "GAME OVER", "INVALID"] {
+        for ch in title.chars() {
+            assert!(glyph(&FONT_TITLE, ch).is_some(), "no glyph for {ch:?}");
+        }
+        let width = text_width(&FONT_TITLE, title);
+        assert!(width <= SIGN_WIDTH, "{title}: {width} px");
+    }
+}
+
+#[test]
+fn every_token_carries_its_animal_s_name() {
+    // The caption changes pixels only on the plaque, on all sixteen tokens.
+    let (blank, named) = (Art::unpack(), captioned(Art::unpack()));
+    for owner in [Side::Red, Side::Blue] {
+        for rank in 1..=8u8 {
+            let blank = blank.token(owner, rank).unwrap().pixels;
+            let named = named.token(owner, rank).unwrap().pixels;
+            let changed: Vec<usize> = (0..CELL * CELL)
+                .filter(|&p| named[p * 4..p * 4 + 4] != blank[p * 4..p * 4 + 4])
+                .map(|p| p / CELL)
+                .collect();
+            assert!(changed.len() > 40, "{owner:?} rank {rank} has no caption");
+            assert!(changed.iter().all(|&row| (49..63).contains(&row)));
+        }
+    }
+}
+
+#[test]
+fn every_progress_before_the_end_still_moves() {
+    let game = play(Side::Red, 5);
+    let mut r = Renderer::new();
+    let settled = r.render(&game, false, 1000).to_vec();
+    assert_eq!(r.render(&game, false, 4000).to_vec(), settled);
+    for progress in (0..1000).step_by(50) {
+        assert_ne!(r.render(&game, false, progress).to_vec(), settled);
+    }
+}

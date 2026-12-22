@@ -1,0 +1,57 @@
+/* Large paper sheets laid over the menu: How to play, the Arena entrant. */
+
+dialog.big-sheet {
+  width: min(860px, 94vw); max-height: 90vh; margin: auto; padding: 0; border: 0;
+  background: var(--paper); color: var(--ink); overflow: hidden;
+  border-radius: 6px 12px 8px 14px;
+  box-shadow: 0 24px 60px rgb(3 20 16 / 0.6);
+}
+dialog.big-sheet[open] { display: flex; flex-direction: column; animation: sign-in 0.4s var(--settle); }
+dialog.arena { width: min(640px, 94vw); }
+dialog.big-sheet::backdrop { background: rgb(4 24 19 / 0.7); }
+.big-sheet > header {
+  display: flex; align-items: center; justify-content: space-between; flex: none;
+  padding: 16px 16px 14px 32px; background: var(--forest); color: var(--paper);
+}
+.big-sheet h2 { font: 400 1.7rem/1 var(--display); }
+.close { display: grid; place-items: center; width: 44px; height: 44px; font-size: 1.1rem; }
+.close:hover { color: var(--sun); }
+.sheet-body { overflow-y: auto; padding: 26px 32px 32px; scrollbar-width: thin; scrollbar-color: var(--paper-3) transparent; }
+
+.lesson { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 26px; align-items: center; padding: 18px 0; }
+.lesson + .lesson { border-top: 2px dashed var(--paper-3); }
+.lesson:first-child { padding-top: 0; }
+.lesson.wide { display: block; }
+.lesson canvas { width: 240px; border-radius: 6px; box-shadow: 0 3px 10px rgb(3 20 16 / 0.35); display: block; }
+.lesson h3 { font: 400 1.25rem/1.1 var(--display); color: var(--forest); margin-bottom: 8px; }
+.lesson p + p { margin-top: 8px; }
+kbd { font: 700 0.82em/1 var(--caption); padding: 2px 7px; background: var(--paper-2); border-bottom: 3px solid var(--paper-3); }
+
+.ladder { list-style: none; display: flex; align-items: flex-end; margin: 4px 0 12px; }
+.ladder li { flex: 1; min-width: 0; text-align: center; font: 700 0.85rem/1.2 var(--caption); }
+.ladder img { width: 88%; display: block; margin: 0 auto 4px; }
+.ladder .rank { display: block; font: 400 1.15rem/1 var(--display); color: var(--red); margin-bottom: 2px; }
+
+.arena .sheet-body > * + * { margin-top: 14px; }
+.arena .cut { width: 100%; font-size: 1.05rem; overflow-wrap: anywhere; line-height: 1.25; }
+.arena .steps { padding-left: 1.3em; }
+.arena .steps li { padding-left: 4px; margin: 3px 0; }
+.arena .identity > div { grid-template-columns: 8.5em minmax(0, 1fr); }
+.sha code { display: block; margin-top: 4px; padding: 8px 10px; background: var(--paper-2); overflow-wrap: anywhere; font-size: 0.8rem; }
+.sheet.error { padding: 34px 38px 30px; max-width: 480px; }
+.sheet.error h2 { font: 400 1.7rem/1 var(--display); }
+.sheet.error p { margin: 14px 0 20px; }
+.licence { margin-top: 10px; }
+.licence summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.licence pre { max-height: 220px; overflow: auto; padding: 10px; background: var(--paper-2); font-size: 0.72rem; white-space: pre-wrap; }
+/* The single-file build (data-embedded) has no separate pages to link to. */
+html[data-embedded] .site-only { display: none; }
+
+@media (max-width: 640px) {
+  .sheet-body { padding: 20px 18px 26px; }
+  .big-sheet > header { padding-left: 18px; }
+  .lesson { grid-template-columns: 1fr; gap: 14px; justify-items: center; }
+  .lesson > div { width: 100%; }
+  .ladder { flex-wrap: wrap; }
+  .ladder li { flex: 0 0 25%; margin-bottom: 8px; }
+}

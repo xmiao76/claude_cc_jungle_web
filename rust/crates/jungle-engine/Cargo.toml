@@ -1,0 +1,23 @@
+[package]
+name = "jungle-engine"
+description = "The playing engine: neural evaluation, exact den tactics and a node-efficient PVS search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+jungle-core = { path = "../jungle-core" }
+# Only for the `hce` feature: the hand-written evaluation the first training
+# data was generated with. Never linked into a release.
+jungle-eval = { path = "../jungle-eval", optional = true }
+
+# The site build has a clock through js-sys; the Arena component has none and
+# bounds its search by nodes. See `src/clock.rs`.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3", optional = true }
+
+[features]
+js-clock = ["dep:js-sys"]
+hce = ["dep:jungle-eval"]

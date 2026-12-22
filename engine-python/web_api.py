@@ -47,7 +47,7 @@ _DRAW_REASON_NO_CAPTURE = "no-capture"
 # metadata.rs is its one source). This oracle mirrors it so the two bridges
 # answer engine_info alike; tests/python/test_web_api.py checks the mirror
 # against the committed release manifest.
-_MODEL = "Claude-Opus-5.5"
+_MODEL = "Claude-Opus-5.6"
 _CODE_AGENT = "ClaudeCode"
 _MODEL_PLATFORM = "official"
 _GITHUB_URL = "https://github.com/xmiao76/claude_cc_jungle_web"

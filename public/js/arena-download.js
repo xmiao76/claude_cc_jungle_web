@@ -125,7 +125,7 @@ export async function setupArenaPanel({ base = 'arena/' } = {}) {
   row('File', file);
   $('arena-sha').textContent = manifest.sha256;
   const button = $('btn-download');
-  button.textContent = `⬇ Download ${manifest.file} (${Math.round(manifest.size / 1024)} KB)`;
+  button.textContent = `Download Arena .wasm, ${Math.round(manifest.size / 1024)} KB`;
   button.disabled = false;
 
   button.addEventListener('click', async () => {

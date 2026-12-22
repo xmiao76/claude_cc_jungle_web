@@ -118,8 +118,8 @@ fn engine_info_reports_version_and_backend() {
     // interpreter now, so the field names the engine behind the protocol.
     assert_eq!(res["data"]["backend"], "rust-wasm");
     // The identity the Arena entrant's info() reports, constant for constant.
-    assert_eq!(res["data"]["title"], "Claude-Opus-5.5 · ClaudeCode");
-    assert_eq!(res["data"]["model"], "Claude-Opus-5.5");
+    assert_eq!(res["data"]["title"], "Claude-Opus-5.6 · ClaudeCode");
+    assert_eq!(res["data"]["model"], "Claude-Opus-5.6");
     assert_eq!(res["data"]["codeAgent"], "ClaudeCode");
     assert_eq!(res["data"]["modelPlatform"], "official");
     assert_eq!(res["data"]["rulesId"], "desktop-jungle-v2");
@@ -248,7 +248,7 @@ fn no_move_thinks_past_one_second() {
 
 #[test]
 fn easy_and_medium_stay_depth_limited() {
-    for (difficulty, depth) in [(0, 3), (1, 5)] {
+    for (difficulty, depth) in [(0, 2), (1, 5)] {
         let mut s = Session::new();
         s.new_game(difficulty, "red");
         let res = call(s.ai_move(None));
@@ -476,13 +476,13 @@ fn the_third_occurrence_draws_and_undo_steps_back_out() {
 
 #[test]
 fn the_node_budget_path_is_the_arena_policy() {
-    use jungle_game::{legal_moves, Level, Policy};
+    use jungle_game::{legal_moves, Policy};
     let mut s = Session::new();
     s.new_game(1, "red");
     for _ in 0..6 {
         let snap = s.snapshot();
         let legal = legal_moves(&snap.position().unwrap());
-        let want = Policy::new().choose(&snap, &legal, 5_000, Level::Medium, 42);
+        let want = Policy::new().choose(&snap, &legal, 5_000, 42);
         let res = call(s.ai_move_nodes(5_000, 42));
         assert_eq!(res["ok"], true);
         assert_eq!(res["data"]["search"]["index"], want);
@@ -499,4 +499,69 @@ fn the_node_budget_path_is_the_arena_policy() {
             ]
         );
     }
+}
+
+/// Games of a level against itself that somebody wins, out of `games`.
+fn won_games(difficulty: i32, games: u64) -> usize {
+    (0..games)
+        .filter(|&seed| {
+            let mut s = Session::new();
+            s.new_game(difficulty, "red");
+            s.set_game_seed(seed);
+            loop {
+                let reply = s.ai_move(None);
+                assert!(reply.contains("\"ok\":true"), "{reply}");
+                if reply.contains("\"terminal\":true") {
+                    return reply.contains("\"side\":\"");
+                }
+            }
+        })
+        .count()
+}
+
+#[test]
+fn easier_levels_play_games_somebody_wins() {
+    // Shuffling to and fro until the third repetition is no game to watch.
+    let (easy, medium) = (won_games(0, 20), won_games(1, 20));
+    assert!(
+        easy >= 16 && medium >= 16,
+        "won: easy {easy}/20, medium {medium}/20"
+    );
+}
+
+/// Medium's points (two for a win, one for a draw) in `games` against Easy,
+/// changing colours every game.
+fn medium_points_against_easy(games: u64) -> u32 {
+    let mut points = 0;
+    for seed in 0..games {
+        let medium_side = if seed % 2 == 0 { "red" } else { "blue" };
+        let mut players = [Session::new(), Session::new()]; // Red, Blue
+        for (player, side) in players.iter_mut().zip(["red", "blue"]) {
+            player.new_game(i32::from(side == medium_side), "red");
+            player.set_game_seed(seed);
+        }
+        for ply in 0.. {
+            let reply: Value = serde_json::from_str(&players[ply % 2].ai_move(None)).unwrap();
+            let state = &reply["data"]["state"];
+            if state["terminal"] == true {
+                points += match state["winner"]["side"].as_str() {
+                    Some(side) => 2 * u32::from(side == medium_side),
+                    None => 1,
+                };
+                break;
+            }
+            let mv = &reply["data"]["move"];
+            let at = |key: &str| mv[key].as_i64().unwrap() as i32;
+            let echoed = players[1 - ply % 2].apply_move(at("fc"), at("fr"), at("tc"), at("tr"));
+            assert!(echoed.contains("\"ok\":true"), "{echoed}");
+        }
+    }
+    points
+}
+
+#[test]
+fn medium_is_stronger_than_easy() {
+    let points = medium_points_against_easy(20);
+    println!("medium scored {points} of 40 against easy");
+    assert!(points >= 28, "medium scored only {points} of 40");
 }

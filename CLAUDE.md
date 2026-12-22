@@ -6,12 +6,12 @@ Guidance for Claude Code when working in this repository.
 
 **Jungle (Dou Shou Qi)** with two release outputs from one Rust engine
 (requirements: [`jungle_prompt.md`](jungle_prompt.md)). In the Arena this
-program is **Claude-Opus-5.5 · ClaudeCode** (see *Identity* below):
+program is **Claude-Opus-5.6 · ClaudeCode** (see *Identity* below):
 
 1. **The standalone site** — vanilla JS + Canvas, the engine as a wasm-bindgen
    module in a Web Worker. Deployed to Cloudflare Pages (`public/` is the site
    root — nothing outside it is deployed).
-2. **The Arena entrant** — `release/claude-opus-5-5-claudecode-<version>.wasm`
+2. **The Arena entrant** — `release/claude-opus-5-6-claudecode-<version>.wasm`
    (built into `public/arena/`), one WebAssembly **Component** implementing
    `jungle:arena/competitor@1.0.0`
    ([`wit/jungle.wit`](wit/jungle.wit)): it imports only `display.present`,
@@ -46,7 +46,7 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 | Build **everything** (site engine, Arena entrant, fixture, host bundle, CLI) | `npm run build` (needs `wasm-pack`; Rust is pinned by `rust/rust-toolchain.toml`) |
 | Build only the site engine / only the Arena outputs | `npm run build:wasm` / `npm run build:arena` |
 | Dev server | `npm run dev` → http://localhost:8788 (game), http://localhost:8788/conformance/ (host); also serves `release/` at `/release/` (local only, never deployed) |
-| Admission checklist on any entrant | `node tools/admission.mjs release/claude-opus-5-5-claudecode-4.0.0.wasm` |
+| Admission checklist on any entrant | `node tools/admission.mjs release/claude-opus-5-6-claudecode-5.0.0.wasm` |
 | Strength, component vs component (e.g. release vs the previous one) | `node tools/arena-match.mjs --a release/<new>.wasm --b <old>.wasm --pairs 100 --nodes 20000` |
 | Rust tests | `npm run test:rust` |
 | Python tests | `.venv/Scripts/python -m pytest` |
@@ -55,18 +55,29 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 | Arena entrant tests (needs `npm run build`) | `npm run test:arena` |
 | E2E (Playwright: chromium, firefox, webkit, msedge if installed) | `npm run test:e2e` (`--project=chromium` to narrow) |
 | Regenerate the golden rules corpus | `PYTHONPATH="engine-python;." .venv/Scripts/python -m tools.golden` |
-| Engine bench (native) | `cd rust && cargo run --release -p jungle-cli --bin jungle -- bench 2000 [--params k=v,...]` |
-| A/B match (search) | `cd rust && cargo run --release -p jungle-cli --bin jungle -- match --a <k=v,...> --nodes 25000 --games 2000 --threads 8` |
-| A/B match (evaluation) | same, with `--a-eval <k=v,...>` (`pv1`..`pv8`, `den_threat`, …) |
+| Build the strength lab (native; `RUSTFLAGS=-Ctarget-cpu=native` for speed) | `cd rust && cargo build --profile lab -p jungle-lab` → `target/lab/jungle-lab` |
+| A/B match: search parameters, networks, or against 4.0.0 | `jungle-lab match --a new:rfp_margin=90 --b new --nodes 20000 --pairs 1000 [--sprt 0:5]`; engines are `new`, `new@file.jnn`, `new@hce`, `v4` |
+| Engine bench | `jungle-lab bench new 1000000` |
+| Training games / network / tuned parameters | `jungle-lab datagen`, `jungle-lab train`, `jungle-lab spsa` (options in `rust/crates/jungle-lab/src/main.rs`) |
+| Redraw every picture and the display font | `npm run build:art` (sources in `tools/art/`; the build checks they match) |
 | Deploy | `npm run deploy` (runs `npm run build`, then needs `wrangler login`) |
 
 ## Architecture
 
 - `rust/` — the workspace.
-  - Vendored engine (from the desktop repo): `jungle-core` (rules, bitboards,
-    movegen, perft), `jungle-eval`, `jungle-search` (negamax PVS, TT,
-    ordering, SEE, quiescence), `jungle-cli` (bench, perft, SPRT match runner,
-    plus `choose`/`walk` for parity tests).
+  - Vendored rules (from the desktop repo): `jungle-core` (rules, bitboards,
+    movegen, perft). `jungle-eval` and `jungle-search` are the 4.0.0 engine:
+    **frozen, not shipped**, kept as the lab's opponent `v4`. `jungle-cli` has
+    perft, that engine's bench and match runner, and `choose`/`walk` for the
+    parity tests (those use the shipped policy).
+  - **The engine that plays: `jungle-engine`.** `search/` (`mod.rs` iterative
+    deepening and the root, `tree.rs` the tree and quiescence, `picker.rs`),
+    `tactics.rs` (den races decided exactly), `nnue.rs` (network format,
+    incremental accumulators, inference), `see.rs`, `tt.rs`, `history.rs`,
+    `params.rs` (every constant, by name). `jungle-lab` (never shipped) makes
+    its training data, trains it, tunes it and plays its matches.
+  - The network is `rust/crates/jungle-game/net/jungle.jnn`, compiled in by
+    `jungle-game/src/brain.rs`, the only place a shipped searcher is made.
   - Authored here: `jungle-game` (host-agnostic game layer: `side.rs` — the
     **only** red/blue ↔ engine-colour mapping; `wire.rs` — the WIT types as
     plain Rust, with snapshot validation; `adjudicate.rs`; `policy.rs` — the
@@ -74,7 +85,7 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
     code agent, model platform, the title composer, rules id/digest via
     `build.rs`),
     `jungle-render` (448×576 RGBA software renderer; `build.rs` bakes the
-    site's PNGs and an Atkinson Hyperlegible glyph atlas), `jungle-arena`
+    art from its own `art/` folder, packed, and glyphs of both fonts), `jungle-arena`
     (the component: `lib.rs` is bindings only, logic in `adapter.rs`),
     `jungle-fixture` (the conformance opponent), `jungle-wasm` (the site's
     wasm-bindgen bridge; logic in `session.rs`).
@@ -83,11 +94,16 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 - The vendored engine still names colours `Color::Blue` (bottom = wire **red**)
   and `Color::Black` (top = wire **blue**). They share the numbers 0/1 with
   opposite names, so never cast; go through `jungle_game::Side`.
-- `rust/crates/jungle-search/src/clock.rs` — `std::time::Instant` compiles for
+- `clock.rs` in `jungle-engine` (and `jungle-search`) — `std::time::Instant` compiles for
   `wasm32-unknown-unknown` and *panics at runtime*. The site gets `Date.now()`
   via the `js-clock` feature (enabled only by `jungle-wasm`); the component has
-  **no clock** and bounds search with `Limits::exact_nodes`. Build the
+  **no clock** and bounds search with `Limits::nodes`. Build the
   component per package (`-p jungle-arena`) so features never unify.
+- Both wasm builds use SIMD (`rust/.cargo/config.toml`, +43% speed). A build
+  that sets its own rustflags must name `+simd128` again;
+  `tools/lib/wasm-build.mjs` does, for both builds. It also remaps the source
+  paths in panic messages, and the build fails if an output names the builder's
+  home folder.
 - `tools/package-component.mjs` — core module → `componentNew` (jco-transpile
   0.24.0, the Arena's own transpiler) → admission → `public/arena/` (wasm,
   `.sha256`, `manifest.json`, WITs, host types). Rejects any core import other
@@ -112,7 +128,15 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
 - `public/js/` — `game-controller.js` (DOM-free state machine, unit-tested),
   `main.js` (DOM glue), `worker-client.js` (restartable: undo or a new game
   during a search terminates the worker and replays), `engine-worker.js`,
-  `board-renderer.js`, `coords.js`, `arena-download.js`, `audio.js`.
+  `board-renderer.js` (with `board-marks.js`, `board-effects.js`),
+  `board-input.js` (mouse and keyboard), `panel.js` (players, status, move
+  list, result), `diagrams.js` (How to play), `assets.js`, `coords.js`,
+  `arena-download.js`, `audio.js`.
+- **The look is one design in two renderers**: cut paper, drawn as code in
+  `tools/art/` and rasterised by `npm run build:art` for the site (webp) and
+  for the entrant (png at 64 px a square). `board-renderer.js` and
+  `jungle-render` place it with the same geometry; `tests/e2e/parity.spec.mjs`
+  compares their boards square by square. Change the two together.
 
 ## Key invariants
 
@@ -136,7 +160,7 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
   `Snapshot::position()` rebuilds those keys by walking the board back through
   the quiet plies (no replay from the opening, so synthetic starts work), the JS
   referee walks boards, Python counts `_hash_history`. Three mechanisms, one
-  case file. `choose-move` decisions on real games are pinned against 3.1.0
+  case file. `choose-move` decisions on real games are pinned
   (`jungle-game/tests/choose_baseline.rs`).
 - The site's bridge protocol (v3: red/blue, `{side, reason}`) is a contract with
   the UI and the tests. It is asserted twice: `tests/python/test_web_api.py` and
@@ -153,8 +177,9 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
   seed): the policy resets its tables every call, its RNG is seeded from the
   seed and the position, and rendering never touches it. Tests pin determinism
   across fresh instances, second instances and interleaved renders.
-- **Identity.** `metadata.rs` holds model `Claude-Opus-5.5`, code agent
-  `ClaudeCode`, model platform `official` (agreed with the user). The title is
+- **Identity.** `metadata.rs` holds model `Claude-Opus-5.6`, code agent
+  `ClaudeCode`, model platform `official` (agreed with the user; 4.0.0 and
+  earlier were `Claude-Opus-5.5`, and stay so in the match records). The title is
   *composed*: `<model> · <code-agent>`, plus ` · <platform>` unless the platform
   is empty or `official` — never hand-typed, never the version. The Arena groups
   by title, so changing an identity value starts a new program line. The release
@@ -170,12 +195,22 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
   `package.json` `repository.url` must match (the build checks). The accepted
   shape is the Arena's own pattern, `https://github.com/<owner>/<repo>`, kept
   once in `public/js/github-url.js` (and as `is_github_repo_url` in Rust).
+- **Levels.** Only the site's Easy and Medium are held back (`Level::depth_limit`
+  2 and 5, `Level::whim`), in `jungle-wasm/src/session.rs`, where
+  `Session::temper` keeps their games from going round in circles. The Arena policy
+  ignores the level: every level uses the whole node budget, because the Arena
+  judges strength and its default level is Medium.
+- After changing the network or any search constant, regenerate the pinned
+  decisions: `JUNGLE_WRITE_CHOOSE_BASELINE=1 cargo test --release -p jungle-game
+  --test choose_baseline`.
 - **AI thinking time (standalone only): one second per move at every level**,
   measured from the controller's request (`MOVE_TIME_LIMIT_MS`,
-  `REPLY_RESERVE_MS` in `game-controller.js` → a wall-clock `deadline` → the
+  `REPLY_RESERVE_MS` in `game-controller.js`, more after late replies: see
+  `_replyReserve` → a wall-clock `deadline` → the
   worker → `ai_move(ms)`, capped at 1000 in `session.rs`). Hard sets
-  `Limits::full_movetime` and spends all of it unless the move is forced or a
-  mate is proven. Nothing may sit between the request and the reply; the E2E
+  `Limits::full_movetime` and spends all of its budget (the second less the
+  300 ms reserve) unless the move is forced or a mate is proven. The reserve
+  covers rare 130–230 ms browser stalls; 100 and 150 were both missed. Nothing may sit between the request and the reply; the E2E
   suite checks every Hard move of a full game arrives within 1 s.
 - Eval symmetry: `evaluate(BLUE) == -evaluate(BLACK)` (pinned on both sides).
 - Fixed-depth signature tests in `tests/python/test_strength.py` pin the *Python*
@@ -187,11 +222,13 @@ Read [`rust/VENDORED.md`](rust/VENDORED.md) before changing any of them.
   untrapped piece as it leaves. Friendly traps do nothing. This reversed the
   pre-v3 defence-only rule; see `rust/VENDORED.md`.
 - Terminal order: den, elimination, immobilization, repetition (third
-  occurrence), then the 100-ply no-capture draw. In the search, repetition is
-  still a draw *score*: two-fold by default (`is_repetition`); the Python-style
-  rule (`use_search_repetition`) is a measured flag (`rust/STRENGTH.md`).
-- The red piece art is derived: `node tools/recolor-pieces.mjs` (and `--check`
-  in the build). Edit the blue set, then regenerate.
+  occurrence), then the 100-ply no-capture draw. In the search, a
+  repeat below the root already scores as a draw, and a true third occurrence
+  ends the game there, ahead of any den verdict (`Repeat` in
+  `jungle-engine/src/search/mod.rs`).
+- Art is never edited as pictures: change `tools/art/`, then `npm run
+  build:art`. The build fails if the pictures are older than their sources
+  (`tools/build-art.mjs --check`).
 
 ## Measure, do not assume
 
@@ -201,10 +238,11 @@ lost strength there more often than they gained it: a Rat-premium value table
 (-98), and static hanging-piece detection (-255, decisive) were all implemented
 and all measured worse than their absence.
 
-Gate every search or evaluation change behind a `SearchParams` flag, run the match
-above, and record the result in `rust/STRENGTH.md` whether it passed or failed.
-Prefer `--nodes` (deterministic, reproducible); a pure speedup measures as exactly
-zero there, so price those with `bench --params` instead and say which you used.
+Make every search change a `Params` entry (or keep the old binary aside), run
+`jungle-lab match`, and record the result in `rust/STRENGTH.md` whether it passed
+or failed. Prefer `--nodes` (deterministic, reproducible, and the Arena's own
+limit); a pure speedup measures as exactly zero there, so price those with
+`jungle-lab bench` instead and say which you used.
 
 **Use enough games.** This repo has already produced the cautionary example:
 `use_see_prune` read +15 Elo over 600 games and +6 [−4, +16] over 2000. Two
@@ -213,25 +251,18 @@ decide on six hundred.
 
 ## Known headroom
 
-`jungle-search` was a port of the **v1.3-era** Python search. All seven things
-Python added in v1.4–v1.6 have now been implemented and measured. **Two shipped**
-— `use_improving` and `use_tt_eval`. Five did not: `use_iir`, `use_see_prune`,
-`use_lmr_log`, `use_capture_history`, `use_cont_history`. The eighth, the
-Python search-repetition rule, came with v4.0 (`use_search_repetition`): +2
-[−8, +11] over 2000 games, left off. Rows before v4.0 in `STRENGTH.md` were
-measured without the repetition draw (and most before the v3.0 trap rule);
-`jungle match` now adjudicates threefold, so new rows are under the Arena's
-rules. Re-measure anything trap- or repetition-related.
+All measured in `rust/STRENGTH.md`, *5.0*:
 
-**Do not keep porting search features from `engine-python` without reading
-[`rust/STRENGTH.md`](rust/STRENGTH.md) first.**
-
-The remaining headroom is in evaluation (13 hand-set weights, never tuned),
-draw handling under v2 (repetition ends 22–41% of equal-engine games; see
-`STRENGTH.md`), and parallelism (nothing is threaded; the Arena component must
-stay single-threaded anyway). `node tools/arena-match.mjs` measures one release
-binary against another; the entrant has not yet been measured against other
-teams' entrants.
+- **More self-play rounds pay less each time**: +178, +72, +63, +20 Elo. Another
+  round of the same recipe is worth little; more data per round or deeper labels
+  have not been tried.
+- **Tuning found nothing**: 31 constants by SPSA (−2 [−5, +1]), contempt (+5
+  [−2, +11]), a network twice as wide (−3 [−20, +13]).
+- **Self-matches have become blunt.** Close versions of this engine draw eight
+  or more games in ten. To resolve a small gain, use more pairs or openings that
+  start unbalanced, and check against other entrants too.
+- The site's Hard level searches on one thread. More would need
+  cross-origin isolation, which `file://` cannot give the single-file game.
 
 ## Testing notes
 

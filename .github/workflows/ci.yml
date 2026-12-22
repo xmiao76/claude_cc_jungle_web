@@ -27,7 +27,7 @@ jobs:
       # rustfmt-clean upstream, and reformatting them would churn every future
       # sync for no benefit — see rust/VENDORED.md.
       - name: Format (crates authored here)
-        run: cargo fmt -p jungle-wasm -p jungle-game -p jungle-render -p jungle-arena -p jungle-fixture --check
+        run: cargo fmt -p jungle-wasm -p jungle-game -p jungle-render -p jungle-arena -p jungle-fixture -p jungle-engine -p jungle-lab --check
         working-directory: rust
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings

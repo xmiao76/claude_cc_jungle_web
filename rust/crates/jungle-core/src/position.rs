@@ -360,6 +360,15 @@ impl Position {
         self.history.len()
     }
 
+    /// Keys of the positions already left behind, oldest first. Lets a search
+    /// apply its own repetition rule without this crate prescribing one.
+    ///
+    /// Not in the upstream engine (see `rust/VENDORED.md`).
+    #[inline(always)]
+    pub fn history(&self) -> &[u64] {
+        &self.history
+    }
+
     /// The search's repetition rule behind `use_search_repetition`, a port of
     /// the Python engine's `_is_search_draw`: a draw if the position repeats
     /// one on the search path at or after `floor` (a cycle), or -- outside a

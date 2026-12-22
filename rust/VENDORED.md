@@ -1,6 +1,9 @@
 # Vendored Rust engine — provenance
 
-This workspace is a vendored copy, not original work of this repository.
+The rules crate (`jungle-core`), and the 4.0.0 engine kept as a yardstick
+(`jungle-eval`, `jungle-search`, `jungle-cli`), are a vendored copy, not original
+work of this repository. Since 5.0.0 the engine that ships is `jungle-engine`,
+written here.
 
 | | |
 |---|---|
@@ -24,6 +27,8 @@ build for no benefit here.
 | **Repetition draw (v4.0)** | `desktop-jungle-v2` adds the threefold repetition draw (a position -- the 63 squares and the side to move -- occurring for the third time), between immobilization and no-capture. It is a *game* rule, so it is adjudicated where a game exists (`jungle_game::outcome`, the site session, the CLI match runner) from the position's key history; `Position::is_terminal()`/`winner()` stay positional, which keeps the golden corpus (no history) byte-for-byte. Added: `Position::repetitions()` (the game-level count), `Position::history_len()` and `Position::is_search_repetition()` (the search rule behind the `use_search_repetition` flag). The search's default two-fold `is_repetition()` is unchanged. |
 | `Position::startpos_with` (v3.0) | Either side may move first; the layout is unchanged. |
 | `Limits::exact_nodes`, `Limits::root_moves` (v3.0) | The Arena's node ceiling and legal-list restriction. Off by default, so upstream behaviour and every `--nodes` A/B match are unchanged. See `STRENGTH.md`. |
+| `Position::history()` (v5.0) | A read-only view of the key history, for the new engine's repetition test. |
+| `crates/jungle-engine`, `jungle-lab` **added (v5.0)** | The engine that plays now, and the offline lab that trains its network, tunes it and measures it. `jungle-eval` and `jungle-search` no longer ship; the lab plays against them. |
 | `crates/jungle-game`, `jungle-render`, `jungle-arena`, `jungle-fixture` **added** | The shared game layer, the in-component renderer, the Arena entrant and its conformance fixture. Authored here; not part of upstream. |
 
 Improvements made here to `jungle-core` / `jungle-eval` / `jungle-search` should

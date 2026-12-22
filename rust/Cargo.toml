@@ -3,12 +3,12 @@ resolver = "2"
 # `jungle-py`, the PyO3 extension, is deliberately not vendored here: this repo
 # ships to a browser, so nothing loads it, and it would drag pyo3 -> libc and a
 # build-time Python interpreter into CI for no consumer. See VENDORED.md.
-members = ["crates/jungle-core", "crates/jungle-eval", "crates/jungle-search", "crates/jungle-cli", "crates/jungle-wasm", "crates/jungle-game", "crates/jungle-render", "crates/jungle-arena", "crates/jungle-fixture"]
+members = ["crates/jungle-core", "crates/jungle-eval", "crates/jungle-search", "crates/jungle-engine", "crates/jungle-lab", "crates/jungle-cli", "crates/jungle-wasm", "crates/jungle-game", "crates/jungle-render", "crates/jungle-arena", "crates/jungle-fixture"]
 
 [workspace.package]
-version = "4.0.0"
+version = "5.0.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.82"
 license = "MIT"
 # The game's public source repository: info() reports it as `github-url`
 # (jungle-game reads it via CARGO_PKG_REPOSITORY). package.json must agree.
@@ -27,6 +27,11 @@ opt-level = 2
 
 [profile.dev]
 opt-level = 1
+
+# The lab plays, trains and measures natively for hours at a time.
+[profile.lab]
+inherits = "release"
+debug = "line-tables-only"
 
 # The Arena component. A panic inside the component is a trap, and a trap in
 # `choose-move` forfeits the game, so unwinding buys nothing there; abort keeps

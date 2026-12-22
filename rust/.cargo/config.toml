@@ -1,0 +1,6 @@
+# Both WebAssembly builds use fixed-width SIMD: the evaluation network is sums
+# over rows of numbers, and every browser the game supports has had it since
+# 2021 (Safari since 16.4). Lane arithmetic is exact, so native and wasm builds
+# still choose the same moves; tests/arena/ checks that they do.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

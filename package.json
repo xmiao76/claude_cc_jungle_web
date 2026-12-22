@@ -1,6 +1,6 @@
 {
   "name": "claude-cc-jungle-web",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "repository": {
     "type": "git",
@@ -14,6 +14,7 @@
     "verify": "node tools/verify-release.mjs",
     "build:single": "node tools/build-single.mjs",
     "build": "node tools/build.mjs",
+    "build:art": "node tools/build-art.mjs",
     "build:wasm": "node tools/build.mjs site",
     "build:arena": "node tools/build.mjs arena fixture host",
     "dev": "node tools/serve.mjs",

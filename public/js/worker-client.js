@@ -4,7 +4,9 @@
 // delivered to the wrong caller. `restart()` terminates the worker -- the only
 // way to stop a search in progress -- rejects everything pending with a
 // `CancelledError`, and boots a fresh worker; the caller restores the game
-// with `newGame` + `replay`.
+// with `newGame` + `replay`. The first worker sends back the engine it
+// compiled, and its successors are handed that, so a restart neither
+// downloads nor compiles anything.
 //
 // The worker is created through an injectable factory so the request/response
 // plumbing is unit-testable in Node (tests/js/worker-client.test.mjs).
@@ -27,6 +29,7 @@ export class EngineClient {
     this._timeoutMs = timeoutMs;
     this._nextId = 1;
     this._pending = new Map();
+    this._engineModule = null; // a compiled WebAssembly.Module
     this._spawn();
   }
 
@@ -44,6 +47,7 @@ export class EngineClient {
     const pending = this._pending.get(msg.id);
     if (!pending) return; // a reply to a cancelled request: drop it
     this._pending.delete(msg.id);
+    if (msg.module) this._engineModule = msg.module;
     if (msg.ok) pending.resolve(msg.data);
     else pending.reject(new Error(msg.error || 'engine error'));
   }
@@ -94,7 +98,9 @@ export class EngineClient {
     return this._restarting ?? null;
   }
 
-  init() { return this._call('init', {}, 180_000); }
+  init() {
+    return this._call('init', this._engineModule ? { module: this._engineModule } : {}, 180_000);
+  }
   newGame(difficulty, firstSide) { return this._call('new_game', { difficulty, firstSide }); }
   applyMove(fc, fr, tc, tr) { return this._call('apply_move', { fc, fr, tc, tr }); }
   /**

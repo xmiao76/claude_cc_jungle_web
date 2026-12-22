@@ -9,9 +9,15 @@ build = "build.rs"
 
 [dependencies]
 jungle-game = { path = "../jungle-game" }
+# Unpacks the art once, when a renderer is made. Pure Rust, no imports.
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 
-# The art is decoded, resampled and rasterized at build time, so none of these
-# reach the component: it embeds finished pixels and needs no decoder.
+# The art is decoded and packed, and the fonts rasterized, at build time.
 [build-dependencies]
+miniz_oxide = "0.8"
 png = "0.17"
 fontdue = "0.9"
+
+# Only for examples/frames.rs, which writes frames to look at.
+[dev-dependencies]
+png = "0.17"
