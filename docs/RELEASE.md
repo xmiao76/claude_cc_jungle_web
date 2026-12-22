@@ -129,7 +129,7 @@ and `node tools/arena-frames.mjs`.
 |---|---|
 | `npm run test:rust` | 217 passed, 0 failed, 1 ignored |
 | `.venv/Scripts/python -m pytest` | 198 passed |
-| `npm run test:js` | 108 passed |
+| `npm run test:js` | 109 passed |
 | `npm run test:wasm` | all smoke checks passed (Hard stops at 1000 ms; 642k positions a second, depth 21) |
 | `npm run test:arena` | 16 passed |
 | `npm run verify` | all checks passed: won as Red (rev 23) and as Blue (rev 20) against the fixture, by den; the self-match drawn at the 100-ply limit; slowest move 70 ms |

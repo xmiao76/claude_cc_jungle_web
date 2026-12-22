@@ -6,21 +6,30 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { assertNoHomePath, wasmBuildEnv } from '../../tools/lib/wasm-build.mjs';
 
-const VARIABLE = 'CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS';
+/** The flags as cargo will read them: one per item. */
+const flagsOf = (env) => env.CARGO_ENCODED_RUSTFLAGS.split('\x1f');
 
 test('wasm builds use SIMD and hide the checkout and cargo folders', () => {
   const env = wasmBuildEnv('/work/game', { CARGO_HOME: '/people/ann/.cargo', PATH: '/bin' });
   assert.equal(env.PATH, '/bin');
-  assert.equal(env[VARIABLE], [
-    '-C target-feature=+simd128',
+  assert.deepEqual(flagsOf(env), [
+    '-Ctarget-feature=+simd128',
     '--remap-path-prefix=/work/game=/jungle',
     '--remap-path-prefix=/people/ann/.cargo=/cargo',
-  ].join(' '));
+  ]);
+});
+
+test('a folder name with spaces stays inside its one flag', () => {
+  const env = wasmBuildEnv('C:\\my games\\jungle', { CARGO_HOME: 'C:\\Users\\Ann Lee\\.cargo' });
+  assert.deepEqual(flagsOf(env).slice(1), [
+    '--remap-path-prefix=C:\\my games\\jungle=/jungle',
+    '--remap-path-prefix=C:\\Users\\Ann Lee\\.cargo=/cargo',
+  ]);
 });
 
 test('flags already set for the target are kept', () => {
-  const env = wasmBuildEnv('/g', { CARGO_HOME: '/c', [VARIABLE]: '-C debuginfo=1' });
-  assert.match(env[VARIABLE], /^-C debuginfo=1 -C target-feature=\+simd128 /);
+  const env = wasmBuildEnv('/g', { CARGO_HOME: '/c', CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '-C  debuginfo=1' });
+  assert.deepEqual(flagsOf(env).slice(0, 3), ['-C', 'debuginfo=1', '-Ctarget-feature=+simd128']);
 });
 
 test('a home path in a build output is refused, with either slash', () => {
