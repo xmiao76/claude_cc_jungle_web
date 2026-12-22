@@ -9,37 +9,136 @@ nobody has actually tested.
 
 ```bash
 cd rust
-cargo run --release -p jungle-cli --bin jungle -- match \
-    --a use_iir=true --nodes 25000 --games 1000 --sprt 0:5:0.05:0.05 --threads 8
+RUSTFLAGS=-Ctarget-cpu=native cargo build --profile lab -p jungle-lab
+target/lab/jungle-lab match --a new:rfp_margin=90 --b new --nodes 20000 --pairs 1000 --sprt 0:5
 ```
 
-`--a` applies parameter overrides to engine A; with no `--b`, engine B is
-`SearchParams::default()` — the shipped tuning. Openings are 6 random plies,
-paired and colour-swapped so each is played twice with the sides reversed.
+An engine is `new` (the shipped network), `new@file.jnn`, `new@hce` (the
+hand-written evaluation) or `v4` (the 4.0.0 engine, frozen in `jungle-search`),
+then any parameter overrides after a colon. Openings are 6 or 7 random plies;
+every opening is played twice with the colours swapped, and the interval comes
+from the variance between those pairs. Tables are cleared before every move of a
+node-budget game, as the Arena's stateless `choose-move` requires.
 
-Evaluation weights go through `--a-eval` / `--b-eval` instead, with the same
-shape: `--a-eval pv1=250,den_threat=60`.
+**Pick the budget to match the claim.** `--nodes` is deterministic, immune to
+what else the machine is doing, and exactly the limit the Arena sets. It is blind
+to anything that only changes *how fast* nodes are searched: price that with
+`jungle-lab bench`, or `--movetime`, which is the site's limit.
 
-**Pick the budget to match the claim.** `--nodes` is deterministic and immune to
-what else the machine is doing, and is right for anything that changes *which*
-moves get searched. It is blind to anything that only changes *how fast* they get
-searched — a pure speedup measures as exactly zero. Price those with
-`bench --params` and compare nodes per second:
+**Read the interval, not the percentage, and use enough games.** The old
+engine's `use_see_prune` read +15 at 600 games and +6 [−4, +16] at 2000:
+nothing changed but the sample.
 
-```bash
-cargo run --release -p jungle-cli --bin jungle -- bench 3000 --params use_tt_eval=false
-cargo run --release -p jungle-cli --bin jungle -- bench 3000 --params use_tt_eval=true
-```
+Exact release files, any entrant's included, meet in `tools/arena-match.mjs`.
 
-`--movetime` on a match works too but is slower and distorted by whatever else is
-running, including the match's own other threads.
+## 5.0: a new engine
 
-**Read the interval, not the percentage, and use enough games.** At 200 games one
-standard error is about 25 Elo. `use_see_prune` below read +15 at 600 games and +6
-[−4, +16] at 2000 — nothing changed but the sample. Two thousand games take about
-six minutes on eight threads.
+The 4.0.0 engine was tuned to a standstill (see *Where the remaining headroom was
+not*, below), and it lost to another entrant. 5.0 replaces it. `jungle-search` and
+`jungle-eval` stay in the workspace, frozen, as the opponent `v4`.
 
-## Results
+**What is new**
+
+- **A learned evaluation** (`jungle-engine/src/nnue.rs`): 16 pieces × 63 squares
+  seen from both sides → 2 × 256 → 16 → 32 → 1, with separate output layers for
+  four stages of the game. 592 KB, compiled into both builds. Integer
+  accumulators and `f32` layers evaluated in one fixed order, so native and
+  WebAssembly agree to the bit.
+- **Exact den tactics** (`tactics.rs`): the last plies of a den race are decided
+  by inspection, at no cost in nodes.
+- **A search built for a node budget** (`search/`): principal-variation search
+  with a table probed in quiescence too, late-move reductions, null move, reverse
+  futility, razoring, late-move, futility, history and exchange pruning, singular
+  extensions, continuation and correction histories.
+- **A lab** (`jungle-lab`): self-play data, a CPU trainer, a match runner with a
+  sequential test on pair scores, and a parameter tuner.
+
+**How the network is made.** The engine plays itself at 1500 nodes a move from
+random openings, a quarter of them with one to six animals removed from each side.
+Quiet positions with no den race are kept with the search's score and the game's
+result; the network learns 0.7 of the one and 0.3 of the other. Each round's
+network plays the next round's games. The first round was labelled by the
+hand-written evaluation, so nothing here was learned from another program.
+
+**Round by round** (20,000 nodes, `jungle-lab match`)
+
+| A | B | Games | A: W / D / L | Elo [95%] |
+|---|---|---|---|---|
+| new search, old hand-written evaluation | 4.0.0 | 1000 | 425 / 494 / 81 | **+125 [+110, +140]** |
+| network 0 (12M positions, labelled by hand-written) | same search, hand-written | 400 | 275 / 109 / 16 | **+268 [+240, +300]** |
+| network 0 | 4.0.0 | 400 | 340 / 55 / 5 | **+421 [+381, +472]** |
+| network 1 (14M, labelled by network 0) | network 0 | 600 | 335 / 213 / 52 | **+178 [+156, +202]** |
+| network 2 (28M, rounds 1 and 2) | network 1 | 800 | 195 / 574 / 31 | **+72 [+60, +84]** |
+| network 3 (rounds 2 and 3) | network 2 | 800 | 183 / 578 / 39 | **+63 [+51, +76]** |
+| **network 4, shipped** (rounds 3 and 4) | network 3 | 800 | 110 / 627 / 63 | **+20 [+10, +31]** |
+
+**Tried and not shipped**
+
+| Change | Games | A: W / D / L | Elo [95%] | |
+|---|---|---|---|---|
+| 5 epochs instead of 16 (network 1) | 800 | 101 / 621 / 78 | +10 [−2, +22] | inconclusive; kept, being the cheaper |
+| Merge repeated, mirrored and colour-swapped positions before training | 300 | 14 / 267 / 19 | −6 [−19, +7] | removed |
+| Twice the width (512) | 300 | 24 / 249 / 27 | −3 [−20, +13] | not used; it is also slower |
+| Network 3 trained on all three rounds instead of the last two, vs network 2 | 800 | 144 / 626 / 30 | +50 [+39, +61] | the last two gave +63 |
+| 31 search constants tuned together (SPSA, 9000 iterations at 5k nodes) | 900 | 7 / 881 / 12 | −2 [−5, +1] | defaults kept |
+| Contempt 25 (a draw counts as slightly lost), vs 0 | 300 | 8 / 288 / 4 | +5 [−2, +11] | inconclusive |
+| Contempt 25 against 4.0.0 | 400 | 388 / 11 / 1 | contempt 0 scored 387 / 13 / 0 | nothing gained; stays 0 |
+
+The rounds are levelling off: +178, +72, +63, +20. The engine now draws about
+eight in ten games against its own previous network, so self-matches measure small
+changes poorly, while games against other programs are nearly all decided.
+
+**Speed.** `jungle-lab bench new`: 735k positions a second, native. The same
+engine in WebAssembly went from 278k to 396k with SIMD (both under load); the
+site's smoke test measures about 600k. At equal *time* (100 ms a move,
+native), 5.0 beats 4.0.0 180 / 19 / 1 in 200 games, **+503 [+440, +596]**,
+although 4.0.0 searches several times as many positions.
+
+**The release file against every entrant at hand** (`tools/arena-match.mjs`:
+the exact `.wasm` files, hard, six random opening plies, colour-swapped pairs)
+
+| Opponent | Nodes | Games | W / D / L | Score | Elo [95%] | 4.0.0's score, 80 games |
+|---|---|---|---|---|---|---|
+| Claude-Opus-5.5 · ClaudeCode 4.0.0 | 5,000 | 400 | 381 / 16 / 3 | 97.3% | **+619 [+553, +726]** | |
+| Claude-Opus-5.5 · ClaudeCode 4.0.0 | 20,000 | 400 | 383 / 14 / 3 | 97.5% | **+636 [+566, +752]** | |
+| Claude-Opus-5.5 · ClaudeCode 4.0.0 | 100,000 | 80 | 75 / 5 / 0 | 96.9% | **+597 [+488, +899]** | |
+| `gpt-6-3-astra-codex` 2.1.0 | 20,000 | 200 | 184 / 14 / 2 | 95.5% | **+531 [+460, +645]** | −98 [−169, −34] |
+| `gpt-6-2-astra-codex` 2.0.0 | 20,000 | 200 | 195 / 3 / 2 | 98.3% | **+700 [+585, +1116]** | |
+| `glm-5-4-claudecode` 3.0.0 | 20,000 | 200 | 193 / 6 / 1 | 98.0% | **+676 [+576, +919]** | +215 [+145, +304] |
+| `grok-4-7-grokbuild` 2.0.0 | 20,000 | 200 | 192 / 7 / 1 | 97.8% | **+655 [+561, +864]** | +117 [+55, +188] |
+| `deepseek-v4-1-flash-deepseek-harness` 2.0.0 | 20,000 | 200 | 197 / 3 / 0 | 99.3% | **+849 [+717, no upper bound]** | +75 [+18, +137] |
+
+At scores this lopsided the Elo figure is soft; the score and the lower bound
+are what to read. These opponents were only played against: no code, network or
+data of theirs is in this engine.
+
+**The site's easier levels.** Easy and Medium look 2 and 5 plies ahead and stray
+from the best move at random (`Level::whim`). With the new evaluation that made
+them shuffle: of 20 games of each level against itself, somebody won 1 on Easy
+and none on Medium. Drawing the whims anew each ply and disliking repeats brought
+that to 12 and 6 of 40, the rest ending after a hundred quiet plies. A bonus for
+advancing that grows with those plies settles it:
+
+| Bonus per row and quiet ply | Easy won, of 40 | Medium won, of 40 |
+|---|---|---|
+| 0 | 12 | 6 |
+| **1/2, shipped** | 39 | 39 |
+| 5/4 | 40 | 38 |
+| 5/2 | 40 | 27 |
+| 5 | 38 | 20 |
+
+Medium scores 35 of 40 points against Easy. Hard and the Arena entrant have none
+of this.
+
+## Before 5.0: the `jungle-search` engine
+
+Everything below was measured on the engine shipped up to 4.0.0, with `jungle
+match` (`cargo run --release -p jungle-cli --bin jungle -- match --a
+use_iir=true --nodes 25000 --games 1000`). That engine is frozen now. Its
+lessons about sample size hold; its verdicts on single techniques do not carry
+over, because they depend on the evaluation and the search around them.
+
+### Results
 
 Baseline for every row is `SearchParams::default()` at the time of the run.
 
@@ -66,7 +165,7 @@ Baseline for every row is `SearchParams::default()` at the time of the run.
 | *(sanity, v2 rules)* shipped tuning vs `--b-baseline` | 8k nodes | 400 | 66.5% | **+119 [+91, +149]** | — |
 | `use_search_repetition` (v4.0, v2 rules) | 25k nodes | 2000 | 50.2% | +2 [−8, +11] | no |
 
-### v3.0: the `desktop-jungle-v1` rules, and the Arena's node ceiling
+#### v3.0: the `desktop-jungle-v1` rules, and the Arena's node ceiling
 
 **Every row above was measured under the old rules.** v3.0 adopted the Jungle
 Arena's `desktop-jungle-v1` profile in both engines. A piece on an enemy trap is
@@ -98,7 +197,7 @@ Easy 3, Medium 5, Hard unlimited. Within a level it is bounded only by nodes.
 How strong the Arena entrant is at each visitor budget (1k–500k nodes) has
 **not** been measured against other entrants yet.
 
-### v3.1: Hard thinks for exactly its second (2026-11-22)
+#### v3.1: Hard thinks for exactly its second (2026-11-22)
 
 The brief now fixes the standalone game's Hard level at **one second per move**,
 measured from the shell's request with worker messaging inside it, and lets it
@@ -118,7 +217,7 @@ answer sooner only for a forced move or a proven result. Two changes, neither a
   nodes) to the figures in `docs/RELEASE.md`. It is the brief's rule, so it was
   not A/B tested; nothing about the Arena entrant changed.
 
-### v4.0: the `desktop-jungle-v2` rules — threefold repetition (2026-11-28)
+#### v4.0: the `desktop-jungle-v2` rules — threefold repetition (2026-11-28)
 
 The Arena's rules moved to `desktop-jungle-v2`: v1 plus a **draw on the third
 occurrence of a position** (the 63 squares and the side to move, counted over
@@ -314,7 +413,7 @@ Rat it should happily trade.
 The disclaimer in `params.rs` is still true as a statement about Jungle. It is not
 a defect in this table, because the mispricing is already corrected elsewhere.
 
-## Where the remaining headroom is not
+### Where the remaining headroom was not
 
 Fifteen properly-powered matches now say the same thing: this engine's *parameters*
 are at or near a local optimum, and single-flag or single-weight changes are not

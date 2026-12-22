@@ -90,8 +90,9 @@ test('the single HTML file plays a full game from file:// with no requests', asy
   await expect(page.locator('#id-runtime')).toContainText(mode === 'worker' ? 'in a Web Worker' : 'on the main thread');
   // All art decoded from the inlined data.
   const missing = await page.evaluate(() => {
-    const a = window.__jungle.app.renderer.assets;
-    return [...Object.entries(a.tiles), ...Object.entries(a.pieces)].filter(([, img]) => !img).map(([k]) => k);
+    const assets = window.__jungle.app.renderer.assets;
+    return Object.values(assets).flatMap((group) => Object.entries(group))
+      .filter(([, img]) => !img?.naturalWidth).map(([name]) => name);
   });
   expect(missing).toEqual([]);
 
@@ -180,7 +181,7 @@ test('a worker that never answers is abandoned for the main thread', async ({ pa
 
 test('the single HTML file hands out the exact Arena .wasm, verified', async ({ page }) => {
   await open(page);
-  await page.locator('#arena-panel summary').click();
+  await page.click('#btn-arena');
   await expect(page.locator('#arena-sha')).toHaveText(manifest.sha256);
   await expect(page.locator('#arena-file')).toHaveText(manifest.file);
   await expect(page.locator('#arena-meta a')).toHaveAttribute('href', manifest.metadata.githubUrl);

@@ -26,12 +26,22 @@ export const AVA_DELAY_MS = { slow: 900, normal: 400, fast: 40 };
 export const MOVE_TIME_LIMIT_MS = 1000;
 /**
  * The part of that second the search leaves for the way back: its last clock
- * poll (every 2048 nodes), unwinding, building the reply, postMessage, and
- * this thread picking the reply up. With 60 ms the slowest of 404 Hard moves
- * measured across three browsers arrived at 969 ms; 100 ms leaves room for a
- * busier machine at the cost of 4% of the search.
+ * poll (every 1024 nodes), unwinding, building the reply, postMessage, and
+ * this thread picking the reply up. That usually takes under 30 ms, but about
+ * one move in 300 in Firefox meets a longer stall, on a quiet machine too. The
+ * worst one measured ended 233 ms after the search's deadline, and reserves of
+ * 100 and 150 ms were both missed. One second is a ceiling, so the reserve
+ * covers that stall with room to spare.
  */
-export const REPLY_RESERVE_MS = 100;
+export const REPLY_RESERVE_MS = 300;
+/**
+ * A page or machine under strain delivers replies late, usually several in a
+ * row. The reserve grows to twice the worst lateness among this many recent
+ * replies, up to the limit, so the moves after a late one still make the
+ * second.
+ */
+const LATENESS_MEMORY = 8;
+const MAX_RESERVE_MS = 400;
 
 export const REASON_TEXT = {
   den: 'reached the enemy den',
@@ -95,6 +105,7 @@ export class GameController {
     // Milliseconds from each AI request to its reply arriving here, this game:
     // the evidence that every move reaches the UI within its second.
     this.aiLatencies = [];
+    this._lateness = []; // ms past the deadline, last few replies
     this.gen = 0;
     this.busy = false;
   }
@@ -142,8 +153,9 @@ export class GameController {
     this.paused = false;
     this.lastSearch = null;
     this.aiLatencies = [];
-    // No input on the previous game's board while the new one is set up.
+    // No input while the new game is set up, and nothing left of the old one.
     this.busy = true;
+    this.state = null;
     this.view.onStatus();
     try {
       await this._cancelSearch();
@@ -262,11 +274,12 @@ export class GameController {
     // The second starts now: a request queued behind a worker restart or
     // replay spends its own time, which the worker takes off the search.
     const requestedAt = this.now();
+    const deadline = requestedAt + MOVE_TIME_LIMIT_MS - this._replyReserve();
     let res;
     try {
       res = this.nodeBudget
         ? await this.engine.aiMoveNodes(this.nodeBudget.nodes, this.nodeBudget.seed)
-        : await this.engine.aiMove({ deadline: requestedAt + MOVE_TIME_LIMIT_MS - REPLY_RESERVE_MS });
+        : await this.engine.aiMove({ deadline });
     } catch (err) {
       if (gen === this.gen) this.aiThinking = false;
       if (err instanceof CancelledError || gen !== this.gen) return;
@@ -275,7 +288,12 @@ export class GameController {
     }
     if (gen !== this.gen) return;
     // The move has reached the UI; what follows is presentation.
-    this.aiLatencies.push(this.now() - requestedAt);
+    const arrivedAt = this.now();
+    this.aiLatencies.push(arrivedAt - requestedAt);
+    // A move found early says nothing about how long a reply takes.
+    if (arrivedAt > deadline && !this.nodeBudget) {
+      this._lateness = [...this._lateness, arrivedAt - deadline].slice(-LATENESS_MEMORY);
+    }
     // Let the previous move's animation finish before this one starts.
     await this.view.animationDone();
     if (gen !== this.gen) return;
@@ -287,6 +305,11 @@ export class GameController {
     } else {
       this._continue(gen);
     }
+  }
+
+  /** What the next search leaves of its second for the way back. */
+  _replyReserve() {
+    return Math.min(MAX_RESERVE_MS, Math.max(REPLY_RESERVE_MS, 2 * Math.max(0, ...this._lateness)));
   }
 
   _fail(err, gen) {

@@ -23,13 +23,13 @@
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { nodeToolkit } from './lib/node-toolkit.mjs';
 import { CURRENT_WIT, LEGACY_WIT, referenceContracts } from './lib/contracts.mjs';
 import { releaseFileName } from './lib/identity.mjs';
+import { assertNoHomePath, wasmBuildEnv } from './lib/wasm-build.mjs';
 import { admit, CONTRACT_CURRENT } from '../public/conformance/lib/admission.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,21 +55,10 @@ const target = fixture
   };
 
 function build() {
-  const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo');
-  const remap = [
-    `--remap-path-prefix=${ROOT}=/jungle`,
-    `--remap-path-prefix=${cargoHome}=/cargo`,
-  ].join(' ');
-  const env = {
-    ...process.env,
-    // Target-only flags: build scripts and proc-macros (host) are unaffected.
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-      [process.env.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS, remap].filter(Boolean).join(' '),
-  };
   const r = spawnSync(
     'cargo',
     ['build', '-p', target.crate, '--target', 'wasm32-unknown-unknown', '--profile', 'arena', '--locked'],
-    { cwd: RUST, env, stdio: 'inherit' },
+    { cwd: RUST, env: wasmBuildEnv(ROOT), stdio: 'inherit' },
   );
   if (r.status !== 0) throw new Error(`cargo build failed (${r.status})`);
   return readFileSync(join(RUST, 'target', 'wasm32-unknown-unknown', 'arena', target.artifact));
@@ -89,6 +78,7 @@ async function checkCoreImports(core) {
 async function main() {
   const core = build();
   await checkCoreImports(core);
+  assertNoHomePath(core, target.artifact);
   const toolkit = await nodeToolkit();
   const component = await toolkit.componentNew(core);
   const references = await referenceContracts(toolkit, ROOT);

@@ -1,0 +1,78 @@
+/* The main menu: the title and the animals on the left, the paper with the
+   settings on the right. */
+
+#menu-overlay {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 430px);
+  gap: clamp(24px, 4vw, 72px); align-items: center; justify-content: center;
+  padding: 24px clamp(24px, 6vw, 110px) 24px clamp(40px, 8vw, 140px);
+}
+.menu-stage { min-width: 0; }
+
+.parade { list-style: none; display: flex; align-items: flex-end; margin-top: clamp(28px, 7vh, 80px); }
+.parade li { flex: 1 1 0; min-width: 0; animation: hop-in 0.7s var(--settle) both; animation-delay: calc(0.25s + var(--i) * 0.07s); }
+.parade img { display: block; width: calc(98% + var(--i) * 4.4%); margin: 0 -6%; transition: transform 0.3s var(--settle); }
+.parade li:hover img { transform: translateY(-10%) rotate(-3deg); }
+.parade span {
+  display: block; margin-top: 6px; text-align: center;
+  font: 700 clamp(0.72rem, 0.95vw, 0.95rem)/1.2 var(--caption); text-shadow: 0 1px 4px rgb(3 20 16 / 0.8);
+}
+@keyframes hop-in { from { opacity: 0; transform: translateY(60px) rotate(8deg); } }
+.parade-note { max-width: 34em; margin-top: 18px; font-size: 0.95rem; text-shadow: 0 1px 5px rgb(3 20 16 / 0.8); }
+
+.menu-wrap { animation: sheet-in 0.8s var(--settle) both 0.1s; }
+@keyframes sheet-in { from { opacity: 0; transform: translateX(60px) rotate(2deg); } }
+.sheet.menu { padding: 34px 34px 28px; }
+
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.segmented { display: flex; gap: 4px; }
+.segmented button {
+  min-width: 82px; min-height: 44px; padding: 8px 14px;
+  font: 700 0.95rem/1 var(--caption); color: var(--ink);
+  background: var(--paper-2);
+  clip-path: polygon(2% 5%, 97% 0, 100% 95%, 0 100%);
+  transition: background-color 0.15s;
+}
+.segmented button:hover { background: var(--paper-3); }
+.segmented button.active { background: var(--forest); color: var(--paper); }
+.segmented button:focus-visible { outline-color: var(--red-deep); outline-offset: -4px; }
+.segmented button.active:focus-visible { outline-color: var(--sun); }
+#who-first { margin: 4px 0 18px; min-height: 2.9em; }
+
+.menu-go { display: grid; gap: 10px; }
+#btn-start-hva { font-size: 1.6rem; min-height: 66px; }
+.menu-more { display: flex; justify-content: space-between; margin: 14px -8px 0; }
+.link {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px;
+  font: 700 0.95rem/1.2 var(--caption); color: var(--forest);
+}
+.link:hover { color: var(--red-deep); text-decoration: underline; text-underline-offset: 4px; }
+.link:focus-visible { outline-offset: -2px; }
+
+.colophon { margin-top: 14px; padding-top: 14px; border-top: 2px dashed var(--paper-3); }
+.identity { display: grid; gap: 2px; font-size: 0.8rem; line-height: 1.45; margin-top: 4px; }
+.identity > div { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 8px; }
+.identity dt { color: var(--ink-soft); }
+.identity dd { overflow-wrap: anywhere; }
+
+@media (max-width: 1020px) {
+  #menu-overlay { display: flex; justify-content: flex-start; padding: 28px 16px 40px; gap: 24px; }
+  .menu-stage { width: min(560px, 100%); text-align: center; }
+  .menu-stage .wordmark { justify-content: center; font-size: clamp(3.4rem, 17vw, 7rem); }
+  .parade { margin-top: 20px; }
+  .parade-note { display: none; }
+  .menu-wrap { width: min(440px, 100%); }
+}
+@media (max-width: 440px) {
+  .sheet.menu { padding: 28px 20px 24px; }
+  .menu-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .segmented button { flex: 1; min-width: 0; }
+  .menu-more { flex-wrap: wrap; }
+}
+@media (max-height: 780px) and (min-width: 1021px) {
+  .sheet.menu { padding: 24px 30px 20px; }
+  .menu-row { margin-bottom: 8px; }
+  #who-first { margin-bottom: 10px; }
+}
+/* The whole address on one line of the sheet. */
+#id-github { font-size: 0.75rem; letter-spacing: -0.01em; white-space: nowrap; }
+@media (max-width: 440px) { #id-github { white-space: normal; } }

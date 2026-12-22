@@ -22,10 +22,11 @@
 use jungle_core::movegen::generate;
 use jungle_core::position::Position;
 use jungle_core::types::{col_of, row_of, sq, Move, Piece, COLS, ROWS};
+use jungle_engine::{Limits, Searcher};
 use jungle_game::metadata::{metadata, Runtime};
+use jungle_game::rng::SplitMix64;
 use jungle_game::wire::{board_of, PlyMove, Snapshot};
-use jungle_game::{legal_moves, outcome, Level, Phase, Policy, Side};
-use jungle_search::{Limits, Searcher};
+use jungle_game::{brain, legal_moves, outcome, Level, Phase, Policy, Side};
 
 use crate::json;
 
@@ -36,13 +37,23 @@ use crate::json;
 /// time that is left (`ai_move(Some(ms))`), so worker messaging is inside the
 /// second; a larger value is capped here. Hard spends all of it
 /// ([`Limits::full_movetime`]) unless the move is forced or a mate is proven.
-/// Easy and Medium are depth-limited ([`Level::depth_limit`], shared with the
-/// Arena entrant), answer in milliseconds, and meet this only as a ceiling.
+/// Easy and Medium are depth-limited ([`Level::depth_limit`]), answer in
+/// milliseconds, and meet this only as a ceiling.
 pub const MOVE_TIME_LIMIT_MS: u64 = 1000;
 
-/// Transposition table per side. `TranspositionTable::new` rounds down to a power
-/// of two and then halves it, so this is 32 MiB each, 64 MiB in total.
-const TT_MEGABYTES: usize = 64;
+/// How much worse than it is the easier levels think a move that repeats a
+/// position, in evaluation units. They are company for a person, who would
+/// rather lose or win than watch pieces step to and fro.
+const REPEAT_DISLIKE: i32 = 300;
+
+/// How eager the easier levels grow to advance: a step towards the enemy den
+/// gains one unit for every this many plies since the last capture, a step back
+/// loses it. Without it seven games in ten end undecided after a hundred quiet
+/// plies; with it one in forty does (`rust/STRENGTH.md`).
+const QUIET_PLIES_PER_UNIT: i32 = 2;
+
+/// Transposition table per side: 2^21 entries of 16 bytes, 32 MiB each.
+const TT_LOG2_ENTRIES: u32 = 21;
 
 const ANIMAL_NAMES: [&str; 9] = [
     "", "Rat", "Cat", "Dog", "Wolf", "Leopard", "Tiger", "Lion", "Elephant",
@@ -64,6 +75,8 @@ pub struct Session {
     pos: Position,
     first_side: Side,
     difficulty: usize,
+    /// Drawn afresh for each game, so the easier levels vary theirs.
+    game_seed: u64,
     /// One searcher per side, long-lived: the table and history heuristics are
     /// worth carrying across the moves of one game.
     searchers: [Searcher; 2],
@@ -84,7 +97,11 @@ impl Session {
             pos: Position::startpos(),
             first_side: Side::Red,
             difficulty: 1,
-            searchers: [Searcher::new(TT_MEGABYTES), Searcher::new(TT_MEGABYTES)],
+            game_seed: 0,
+            searchers: [
+                brain::searcher(TT_LOG2_ENTRIES),
+                brain::searcher(TT_LOG2_ENTRIES),
+            ],
             policy: None,
             history: Vec::new(),
         }
@@ -138,6 +155,7 @@ impl Session {
         self.first_side = first;
         self.pos = Position::startpos_with(first.color());
         self.history.clear();
+        self.game_seed = jungle_engine::clock::now_ms().to_bits();
         // A new game is an unrelated position: what the tables learned about the
         // last one is worth nothing here and its deep entries would hold slots.
         for s in self.searchers.iter_mut() {
@@ -172,6 +190,12 @@ impl Session {
         Ok(())
     }
 
+    /// Fix what the easier levels draw their whims from, so a test can repeat a
+    /// game. Like [`Session::set_position`], not exported to the page.
+    pub fn set_game_seed(&mut self, seed: u64) {
+        self.game_seed = seed;
+    }
+
     pub fn apply_move(&mut self, fc: i32, fr: i32, tc: i32, tr: i32) -> String {
         if self.winner_json().is_some() {
             return json::err("game is over");
@@ -198,7 +222,7 @@ impl Session {
             depth: level.depth_limit(),
             movetime: Some(core::time::Duration::from_millis(budget)),
             full_movetime: level == Level::Hard,
-            ..Default::default()
+            ..self.whims(level)
         };
 
         // Search a copy. `think` needs `&mut Position` and the searcher needs
@@ -226,12 +250,57 @@ impl Session {
             result.nodes,
             result.elapsed.as_millis(),
             result.score,
-            match jungle_search::mate_distance(result.score) {
+            match jungle_engine::mate_distance(result.score) {
                 Some(n) => n.to_string(),
                 None => "null".to_string(),
             },
         );
         self.ok_move(mv, mover, Some(&search))
+    }
+
+    /// The root moves in a random order, each with a random bonus as large as
+    /// the level allows ([`Level::whim`]) and its [`Session::temper`]. Hard gets
+    /// neither.
+    ///
+    /// The bonuses are drawn anew each ply, not once per position: an AI that
+    /// strays the same way whenever a position returns goes round in circles.
+    fn whims(&self, level: Level) -> Limits {
+        let spread = level.whim();
+        if spread == 0 {
+            return Limits::default();
+        }
+        let ply = self.history.len() as u64;
+        let mut rng = SplitMix64::new(self.game_seed ^ self.pos.key() ^ ply.rotate_right(16));
+        let mut moves = self.legal_moves();
+        rng.shuffle(&mut moves);
+        let bias = moves
+            .iter()
+            .map(|&mv| (rng.next_u64() % (spread as u64 + 1)) as i32 + self.temper(mv))
+            .collect();
+        Limits {
+            root_moves: Some(moves),
+            root_bias: Some(bias),
+            ..Default::default()
+        }
+    }
+
+    /// What keeps an easier level's game moving: eagerness to advance as quiet
+    /// plies pass ([`QUIET_PLIES_PER_UNIT`]), and [`REPEAT_DISLIKE`] of a move
+    /// that brings back a position of this game.
+    fn temper(&self, mv: Move) -> i32 {
+        let up = row_of(mv.from()) as i32 - row_of(mv.to()) as i32;
+        let forward = match Side::from_color(self.pos.side_to_move()) {
+            Side::Red => up,
+            Side::Blue => -up,
+        };
+        let eager = forward * self.pos.halfmove_clock() as i32 / QUIET_PLIES_PER_UNIT;
+        let mut after = self.pos.clone();
+        after.make(mv);
+        if after.is_repetition() {
+            eager - REPEAT_DISLIKE
+        } else {
+            eager
+        }
     }
 
     /// Play the move the **Arena entrant** would choose: `jungle_game::Policy`
@@ -245,14 +314,10 @@ impl Session {
         }
         let snap = self.snapshot();
         let legal = legal_moves(&self.pos);
-        let level = self.level();
-        let decision = self.policy.get_or_insert_with(Policy::new).decide(
-            &snap,
-            &legal,
-            node_budget,
-            level,
-            seed,
-        );
+        let decision =
+            self.policy
+                .get_or_insert_with(Policy::new)
+                .decide(&snap, &legal, node_budget, seed);
         let Some(choice) = legal.get(decision.index as usize) else {
             return json::err("AI returned an index outside the legal list");
         };

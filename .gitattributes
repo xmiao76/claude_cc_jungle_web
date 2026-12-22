@@ -12,3 +12,6 @@ tests/fixtures/*.json text eol=lf
 # endings. release/SHA256.txt (and README.md) record these files' hashes, and a
 # CRLF index.html on Windows would no longer match them.
 release/** -text
+# The trained network: compiled into both builds, byte for byte.
+*.jnn binary
+*.webp binary

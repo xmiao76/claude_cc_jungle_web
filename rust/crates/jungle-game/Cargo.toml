@@ -10,10 +10,9 @@ build = "build.rs"
 
 [dependencies]
 jungle-core = { path = "../jungle-core" }
-jungle-eval = { path = "../jungle-eval" }
 # No `js-clock`: this crate must build for a host with no clock (the Arena
 # component). The site build turns the feature on through jungle-wasm.
-jungle-search = { path = "../jungle-search" }
+jungle-engine = { path = "../jungle-engine" }
 
 [build-dependencies]
 # Build time only: proves rules/desktop-jungle-v2.json still hashes to the

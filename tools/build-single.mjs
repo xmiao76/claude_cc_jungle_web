@@ -9,12 +9,12 @@
 //
 //   * the page's JavaScript, bundled by esbuild, with public/js/resources.js
 //     swapped for tools/single/resources-embedded.js;
-//   * the stylesheet, with the caption font as a data URI;
+//   * the stylesheets, with the fonts and the backdrop as data URIs;
 //   * the engine worker as text -- wasm-bindgen glue, engine-worker.js and the
 //     engine's .wasm (base64) -- started from a blob URL where the browser
 //     allows one, and otherwise run from the same text on the page's main
 //     thread (tools/single/resources-embedded.js);
-//   * the tiles, pieces and sounds, and the Arena entrant with its manifest, so
+//   * the board, tokens, portraits and sounds, and the Arena entrant with its manifest, so
 //     "Download Arena .wasm" still works offline and still verifies the hash.
 //
 // Requires a build (`npm run build`). `npm run release` runs this too.
@@ -31,7 +31,7 @@ const PUBLIC = join(ROOT, 'public');
 /** The single-file game's name in release/: the brief's `release/index.html`. */
 export const SINGLE_FILE = 'index.html';
 
-const MIME = { '.png': 'image/png', '.wav': 'audio/wav', '.ttf': 'font/ttf', '.json': 'application/json', '.wasm': 'application/wasm' };
+const MIME = { '.png': 'image/png', '.webp': 'image/webp', '.wav': 'audio/wav', '.ttf': 'font/ttf', '.json': 'application/json', '.wasm': 'application/wasm' };
 const b64 = (p) => readFileSync(p).toString('base64');
 const typeOf = (p) => MIME[p.slice(p.lastIndexOf('.'))] ?? 'application/octet-stream';
 
@@ -44,6 +44,14 @@ function scriptSafe(text, what) {
   if (/<\/script/i.test(text)) throw new Error(`${what} contains "</script" and cannot be inlined`);
   if (text.includes('<!--')) throw new Error(`${what} contains "<!--" and cannot be inlined`);
   return text;
+}
+
+/** A stylesheet with every picture and font it names turned into a data URI. */
+function embeddedCss(name) {
+  const css = readFileSync(join(PUBLIC, 'css', name), 'utf8')
+    .replace(/url\("\.\.\/(assets\/[^"]+)"\)/g, (_, rel) => `url("data:${typeOf(rel)};base64,${b64(join(PUBLIC, rel))}")`);
+  if (css.includes('../assets/')) throw new Error(`${name} references an asset that was not inlined`);
+  return css;
 }
 
 /**
@@ -87,29 +95,27 @@ export async function buildSingle({ outDir = join(ROOT, 'release') } = {}) {
   // 3. Every file the page asks resources.js for, by its path under public/.
   const files = {};
   const add = (rel) => { files[rel] = { type: typeOf(rel), b64: b64(join(PUBLIC, rel)) }; };
-  for (const f of readdirSync(join(PUBLIC, 'assets', 'tiles'))) add(`assets/tiles/${f}`);
-  for (const f of readdirSync(join(PUBLIC, 'assets', 'pieces'))) add(`assets/pieces/${f}`);
-  for (const f of readdirSync(join(PUBLIC, 'assets', 'sounds'))) add(`assets/sounds/${f}`);
+  for (const dir of ['board', 'pieces', 'heads', 'sounds']) {
+    for (const f of readdirSync(join(PUBLIC, 'assets', dir)).sort()) add(`assets/${dir}/${f}`);
+  }
+  add('assets/fonts/OFL.txt'); // the caption font's licence goes where the font goes
   add('arena/manifest.json');
   add(`arena/${manifest.file}`);
   const embedJson = scriptSafe(JSON.stringify(files), 'the embedded files');
 
-  // 4. The stylesheet, font inlined.
-  const fontPath = 'assets/fonts/AtkinsonHyperlegible-Bold.ttf';
-  const css = readFileSync(join(PUBLIC, 'css', 'style.css'), 'utf8')
-    .replace(`url("../${fontPath}")`, `url("data:font/ttf;base64,${b64(join(PUBLIC, fontPath))}")`);
-  if (css.includes('../assets/')) throw new Error('style.css references an asset that was not inlined');
-
-  // 5. The page.
+  // 4. The page, with its icon and stylesheets inlined where they stand.
   let html = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
   const replace = (from, to) => {
     if (!html.includes(from)) throw new Error(`index.html no longer contains ${JSON.stringify(from)}`);
     html = html.replace(from, () => to);
   };
   replace('<html lang="en">', '<html lang="en" data-embedded>');
-  replace('<link rel="icon" href="assets/tiles/icon.png">',
-    `<link rel="icon" href="data:image/png;base64,${b64(join(PUBLIC, 'assets', 'tiles', 'icon.png'))}">`);
-  replace('<link rel="stylesheet" href="css/style.css">', `<style>\n${css}\n</style>`);
+  replace('<link rel="icon" href="assets/icon.png">',
+    `<link rel="icon" href="data:image/png;base64,${b64(join(PUBLIC, 'assets', 'icon.png'))}">`);
+  for (const name of readdirSync(join(PUBLIC, 'css'))) {
+    replace(`<link rel="stylesheet" href="css/${name}">`, `<style>\n${embeddedCss(name)}\n</style>`);
+  }
+  if (/<link[^>]+href="(?!data:)/.test(html)) throw new Error('index.html links a file that was not inlined');
   replace('<script type="module" src="js/main.js"></script>', [
     `<!-- ${`${title} ${version}`.replace(/--/g, '- -')}, single-file build: everything below is inlined. -->`,
     `<script type="application/json" id="jungle-embed">${embedJson}</script>`,

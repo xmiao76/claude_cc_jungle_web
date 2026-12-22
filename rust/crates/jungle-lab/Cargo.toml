@@ -1,0 +1,19 @@
+[package]
+name = "jungle-lab"
+description = "Strength lab: matches, self-play data, network training and tuning. Native only; nothing here ships."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+jungle-core = { path = "../jungle-core" }
+jungle-eval = { path = "../jungle-eval" }
+# The 4.x engine, kept as a fixed opponent to measure against.
+jungle-search = { path = "../jungle-search" }
+jungle-engine = { path = "../jungle-engine", features = ["hce"] }
+
+[[bin]]
+name = "jungle-lab"
+path = "src/main.rs"

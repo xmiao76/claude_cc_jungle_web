@@ -97,7 +97,7 @@ test('admission checklist passes on the release file', async () => {
   assert.match(report.wit, /export jungle:arena\/game@1\.0\.0;/);
   assert.equal((report.wit.match(/^\s*(import|export) /gm) ?? []).length, 2, report.wit);
   assert.equal(RELEASE.length, manifest.size);
-  assert.ok(RELEASE.length < 1024 * 1024, `entrant is ${RELEASE.length} bytes`);
+  assert.ok(RELEASE.length < 4 * 1024 * 1024, `entrant is ${RELEASE.length} bytes`);
 });
 
 test('a core module and a foreign world are rejected', async () => {

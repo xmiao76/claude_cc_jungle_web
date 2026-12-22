@@ -16,7 +16,7 @@ use std::io::{self, BufRead, Write};
 use jungle_game::adjudicate::{apply, legal_moves};
 use jungle_game::rng::SplitMix64;
 use jungle_game::wire::{PlyMove, Snapshot, WirePiece, ANIMALS};
-use jungle_game::{Level, Phase, Policy, Side};
+use jungle_game::{Phase, Policy, Side};
 use serde_json::{json, Value};
 
 fn side(v: &Value) -> Result<Side, String> {
@@ -84,14 +84,9 @@ pub fn choose() -> Result<(), String> {
             .iter()
             .map(ply)
             .collect::<Result<Vec<_>, _>>()?;
-        let level = match q["difficulty"].as_str() {
-            Some("easy") => Level::Easy,
-            Some("hard") => Level::Hard,
-            _ => Level::Medium,
-        };
         let budget = q["budget"].as_u64().unwrap_or(20_000) as u32;
         let seed = q["seed"].as_u64().unwrap_or(0) as u32;
-        let d = policy.decide(&snap, &legal, budget, level, seed);
+        let d = policy.decide(&snap, &legal, budget, seed);
         writeln!(out, "{}", json!({"index": d.index, "searched": d.searched, "depth": d.depth, "nodes": d.nodes}))
             .map_err(|e| e.to_string())?;
         out.flush().map_err(|e| e.to_string())?;

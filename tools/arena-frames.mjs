@@ -7,8 +7,8 @@
 //
 // Defaults: the entrant release/manifest.json names, into docs/screenshots/.
 // Writes the opening (unflipped and flipped), a mid-game position with its last
-// move half-animated and settled, and the terminal banners of a den win and a
-// repetition draw.
+// move half-animated and settled, the terminal banners of a den win and a
+// repetition draw, and a lion's leap over the river that ends in a capture.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -50,6 +50,10 @@ const game = await instantiateEntrant(entrant, rec.present);
 let mid = openingSnapshot('red');
 for (let i = 0; i < 14; i++) { const l = legalMoves(mid); mid = applyMove(mid, l[(i * 7 + 3) % l.length]); }
 const den = play(sparse({ 2: 'red:cat', 0: 'blue:rat', 45: 'red:lion' }), [[2, 3]]);
+// A real game, since the entrant finds the captured animal by replaying it: the
+// lion goes over the river from F7 to F3 and takes the wolf.
+const leap = play(openingSnapshot('red'),
+  [[42, 43], [14, 7], [54, 61], [18, 19], [62, 55], [6, 5], [55, 54], [5, 4], [54, 47], [0, 1], [47, 19]]);
 const repeated = play(sparse({ 42: 'red:cat', 6: 'blue:dog', 30: 'red:rat', 16: 'blue:leopard' }),
   [[42, 43], [6, 5], [43, 42], [5, 6], [42, 43], [6, 5], [43, 42], [5, 6]]);
 if (repeated.reason !== 'repetition') throw new Error(`expected a repetition draw, got ${repeated.reason}`);
@@ -62,6 +66,8 @@ const frames = [
   ['arena-05-midgame-flipped', mid, true, 1000],
   ['arena-06-den-win', den, false, 1000],
   ['arena-07-repetition-draw', repeated, true, 1000],
+  ['arena-08-leap', leap, false, 450],
+  ['arena-09-capture', leap, false, 800],
 ];
 mkdirSync(out, { recursive: true });
 for (const [name, snap, flipped, progress] of frames) {

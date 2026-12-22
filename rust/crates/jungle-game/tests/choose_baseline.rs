@@ -1,18 +1,16 @@
-//! `choose-move` decisions pinned against the 3.1.0 engine.
+//! `choose-move` decisions of the released engine, pinned.
 //!
-//! 4.0.0 rebuilt how a snapshot becomes the searched position (a rewind of the
-//! no-capture window instead of a replay from the opening) so that synthetic
-//! positions carry repetition keys too. For real games that must change
-//! nothing: the search reads history only through the window-bounded
-//! repetition check, and the seed mixes in the position key. These vectors were
-//! recorded with the 3.1.0 code and every one must still hold.
+//! A refactoring, a new compiler or a new platform must not change a single
+//! one: the Arena replays matches, and this repository's cross-build tests
+//! compare the component with the native policy on the same numbers. Recorded
+//! with 5.0.0; a release that is *meant* to play differently records them anew.
 //!
 //! The samples come from seeded random games, a third of whose moves undo the
 //! mover's previous move, so many snapshots carry repeated positions in their
 //! history. No sample is a position that has occurred three times: under
 //! `desktop-jungle-v2` that position is terminal and is never searched.
 //!
-//! Regenerate (only when a strength change is *meant* to change decisions):
+//! Regenerate:
 //! `JUNGLE_WRITE_CHOOSE_BASELINE=1 cargo test --release -p jungle-game --test choose_baseline`
 
 use std::collections::HashMap;
@@ -21,7 +19,7 @@ use jungle_core::position::Position;
 use jungle_game::adjudicate::legal_moves;
 use jungle_game::rng::SplitMix64;
 use jungle_game::wire::board_of;
-use jungle_game::{Level, Phase, PlyMove, Policy, Side, Snapshot};
+use jungle_game::{Phase, PlyMove, Policy, Side, Snapshot};
 use serde_json::{json, Value};
 
 const FIXTURE: &str = concat!(
@@ -50,18 +48,6 @@ fn snapshot_of(first: Side, history: &[PlyMove]) -> Snapshot {
         status: Phase::Playing,
         winner: None,
         reason: String::new(),
-    }
-}
-
-fn level_name(l: Level) -> &'static str {
-    l.name()
-}
-
-fn level_of(name: &str) -> Level {
-    match name {
-        "easy" => Level::Easy,
-        "hard" => Level::Hard,
-        _ => Level::Medium,
     }
 }
 
@@ -106,15 +92,9 @@ fn sample_games() -> Vec<(Side, Vec<PlyMove>)> {
     samples
 }
 
-/// The decisions asked of each sample: every level, small budgets (the
-/// vectors pin behaviour, not strength), seeds drawn per sample.
-fn checks_for(rng: &mut SplitMix64) -> Vec<(Level, u32, u32)> {
-    vec![
-        (Level::Easy, 1_500, rng.next_u64() as u32),
-        (Level::Medium, 3_000, rng.next_u64() as u32),
-        (Level::Hard, 8_000, rng.next_u64() as u32),
-    ]
-}
+/// The budgets each sample is asked at: small, because the vectors pin
+/// behaviour, not strength. Seeds are drawn per sample.
+const BUDGETS: [u32; 3] = [1_000, 3_000, 8_000];
 
 fn write_baseline() {
     let mut rng = SplitMix64::new(7);
@@ -123,11 +103,12 @@ fn write_baseline() {
     for (first, history) in sample_games() {
         let snap = snapshot_of(first, &history);
         let legal = legal_moves(&snap.position().unwrap());
-        let checks: Vec<Value> = checks_for(&mut rng)
+        let checks: Vec<Value> = BUDGETS
             .into_iter()
-            .map(|(level, budget, seed)| {
-                let index = policy.choose(&snap, &legal, budget, level, seed);
-                json!({"level": level_name(level), "budget": budget, "seed": seed, "index": index})
+            .map(|budget| {
+                let seed = rng.next_u64() as u32;
+                let index = policy.choose(&snap, &legal, budget, seed);
+                json!({"budget": budget, "seed": seed, "index": index})
             })
             .collect();
         out.push(json!({
@@ -138,7 +119,7 @@ fn write_baseline() {
     }
     // One sample per line: the file stays small and diffs stay readable.
     let comment =
-        "choose-move decisions recorded with the 3.1.0 engine; see tests/choose_baseline.rs";
+        "choose-move decisions recorded with the 5.0.0 engine; see tests/choose_baseline.rs";
     let samples: Vec<String> = out.iter().map(|s| s.to_string()).collect();
     let text = format!(
         "{{\n  \"_comment\": {},\n  \"samples\": [\n{}\n  ]\n}}\n",
@@ -150,7 +131,7 @@ fn write_baseline() {
 }
 
 #[test]
-fn policy_matches_3_1_0() {
+fn the_policy_s_decisions_are_pinned() {
     if std::env::var_os("JUNGLE_WRITE_CHOOSE_BASELINE").is_some() {
         write_baseline();
     }
@@ -170,15 +151,14 @@ fn policy_matches_3_1_0() {
         let snap = snapshot_of(first, &history);
         let legal = legal_moves(&snap.position().unwrap());
         for c in s["checks"].as_array().unwrap() {
-            let level = level_of(c["level"].as_str().unwrap());
             let budget = c["budget"].as_u64().unwrap() as u32;
             let seed = c["seed"].as_u64().unwrap() as u32;
             let want = c["index"].as_u64().unwrap() as u32;
-            let got = policy.choose(&snap, &legal, budget, level, seed);
+            let got = policy.choose(&snap, &legal, budget, seed);
             assert_eq!(
                 got,
                 want,
-                "{first:?} after {} plies, {level:?} {budget} nodes seed {seed}",
+                "{first:?} after {} plies, {budget} nodes seed {seed}",
                 history.len()
             );
             checked += 1;

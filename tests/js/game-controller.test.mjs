@@ -325,7 +325,8 @@ function fakeClock(t = 10_000) {
 
 test('the AI gets one second from its request, minus the reply reserve', async () => {
   assert.equal(MOVE_TIME_LIMIT_MS, 1000);
-  assert.ok(REPLY_RESERVE_MS > 0 && REPLY_RESERVE_MS < 200);
+  // More than the worst stall measured (233 ms), and most of the second left.
+  assert.ok(REPLY_RESERVE_MS > 233 && REPLY_RESERVE_MS < 350);
   const e = fakeEngine();
   const clock = fakeClock();
   const { c } = controller(e, () => {}, clock.now);
@@ -383,4 +384,40 @@ test('every level gets the same second; the node-budget test path has no clock',
   await c.startGame({ mode: 'hva', firstSide: 'red', humanSide: 'blue' });
   assert.deepEqual(e.calls.at(-2), ['aiMoveNodes', 20_000, 7]);
   assert.deepEqual(e.aiArgs, [undefined]);
+});
+
+/** AI vs AI, move after move: each `late` is how long after its deadline the reply lands. */
+async function playedLate(lates) {
+  const e = fakeEngine();
+  const clock = fakeClock(0);
+  const queue = [];
+  const { c } = controller(e, (fn) => queue.push(fn), clock.now);
+  await c.startGame({ mode: 'ava', difficulty: 2, firstSide: 'red' });
+  const reserves = [];
+  for (const late of lates) {
+    const { deadline } = e.aiArgs.at(-1);
+    reserves.push(clock.t + MOVE_TIME_LIMIT_MS - deadline);
+    clock.t = deadline + late;
+    e.releaseAi();
+    await tick();
+    queue.shift()();
+  }
+  return reserves;
+}
+
+test('late replies make the next searches stop earlier, and calm ones undo it', async () => {
+  // Usual lateness is well inside the reserve and changes nothing.
+  const usual = REPLY_RESERVE_MS;
+  assert.deepEqual(await playedLate([10, 20, 15, 5]), [usual, usual, usual, usual]);
+  // One reply 180 ms late: the following moves leave twice that.
+  const reserves = await playedLate([180, 10, 10, 10, 10, 10, 10, 10, 10, 10]);
+  assert.deepEqual(reserves.slice(0, 3), [usual, 360, 360]);
+  assert.equal(reserves.at(-1), usual);
+  // However late, most of the second still goes to the search.
+  assert.deepEqual((await playedLate([700, 0])), [usual, 400]);
+});
+
+test('a move found before its deadline says nothing about lateness', async () => {
+  const reserves = await playedLate([180, -500, -500, -500, -500, -500, -500, -500, -500, -500]);
+  assert.equal(reserves.at(-1), 360);
 });

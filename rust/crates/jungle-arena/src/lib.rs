@@ -8,7 +8,7 @@
 //!
 //! The finished component imports exactly one thing, `display.present`. There
 //! is no clock, no randomness source, no allocator import and no WASI: the
-//! search is bounded by nodes (`jungle-search` without `js-clock`), randomness
+//! search is bounded by nodes (`jungle-engine` without `js-clock`), randomness
 //! is a seeded SplitMix64, and the art is compiled in by `jungle-render`.
 
 pub mod adapter;

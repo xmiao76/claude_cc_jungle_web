@@ -28,6 +28,7 @@ const MIME = {
   // response that is not application/wasm.
   '.wasm': 'application/wasm',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.wav': 'audio/wav',
   '.svg': 'image/svg+xml',

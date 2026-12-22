@@ -107,3 +107,21 @@ test('aiMove sends the deadline the controller set', async () => {
   c.aiMove();
   assert.deepEqual(w.sent.at(-1).payload, { deadline: undefined });
 });
+
+test('a restarted worker is handed the engine the first one compiled', async () => {
+  const f = fakeWorkerFactory();
+  const c = new EngineClient({ createWorker: f.create });
+  const booted = c.init();
+  const [first] = f.workers;
+  assert.deepEqual(first.sent[0].payload, {}); // nothing to hand over yet
+  const module = { compiled: true };
+  first.onmessage({ data: { id: first.sent[0].id, ok: true, data: { engine: 'x' }, module } });
+  assert.deepEqual(await booted, { engine: 'x' }); // and the caller sees only its reply
+
+  const restarted = c.restart();
+  const second = f.workers[1];
+  assert.equal(second.sent[0].type, 'init');
+  assert.equal(second.sent[0].payload.module, module);
+  second.reply(second.sent[0].id, { engine: 'x' });
+  await restarted;
+});

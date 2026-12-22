@@ -30,11 +30,10 @@ pub const TITLE_SEPARATOR: &str = " · ";
 /// One source, `rust/Cargo.toml` `[workspace.package] repository`, which
 /// `tools/build.mjs` checks against `package.json`.
 pub const GITHUB_URL: &str = env!("CARGO_PKG_REPOSITORY");
-/// The engine's own version: 4.0 adds the `desktop-jungle-v2` threefold
-/// repetition draw to adjudication and rebuilds a snapshot's repetition keys
-/// from its no-capture window.
+/// The engine's own version: 5.0 is a new search over a network trained on
+/// this engine's own games, with exact den tactics.
 pub const ENGINE_VERSION: &str =
-    "jungle-search 4.0: alpha-beta PVS with quiescence, threefold-aware";
+    "jungle-engine 5.0: neural evaluation, exact den tactics, PVS search";
 /// The rules profile, kept once in `build.rs`.
 pub const RULES_ID: &str = env!("JUNGLE_RULES_ID");
 /// SHA-256 of `rules/<RULES_ID>.json`; `build.rs` refuses to build if the file
@@ -218,7 +217,7 @@ mod tests {
             m.rules_digest,
             "a457bbc009e975a9eafe5ff1f8fa40ca2548f2a689b121c8c4ed99dd0f3fdc57"
         );
-        assert_eq!(m.game_version, "4.0.0");
+        assert_eq!(m.game_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(
             m.github_url,
             "https://github.com/xmiao76/claude_cc_jungle_web"

@@ -69,7 +69,7 @@ impl Adapter {
     pub fn choose_move(&mut self, state: &Snapshot, legal: &[PlyMove], node_budget: u32) -> u32 {
         let s = self.settings();
         let policy = self.policy.get_or_insert_with(Policy::new);
-        let index = policy.choose(state, legal, node_budget, s.level, s.seed);
+        let index = policy.choose(state, legal, node_budget, s.seed);
         // Belt and braces: an out-of-range index forfeits the game.
         if (index as usize) < legal.len() {
             index

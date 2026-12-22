@@ -4,22 +4,21 @@
 //! snapshot, the referee's legal list, the node budget, the difficulty and the
 //! seed. It holds a searcher only to avoid re-allocating the table, and clears
 //! it on every call, so earlier calls -- and any number of renders -- cannot
-//! change an answer. The site's time-limited AI shares the [`Level`] depth caps,
-//! and its test-only node path calls `choose` itself, which is what makes the
-//! two builds' strategy decisions comparable at all.
+//! change an answer. The site's test-only node path calls `choose` itself, which
+//! is what makes the two builds' strategy decisions comparable at all.
+//!
+//! In the Arena the node budget is the limit, and the only one: every level
+//! plays as well as the budget allows. [`Level::depth_limit`] holds back the
+//! *site's* Easy and Medium, whose clock would otherwise not.
 
 use jungle_core::bitboard::enemy_den;
 use jungle_core::position::Position;
-use jungle_search::{Limits, Searcher};
+use jungle_engine::tt::log2_for;
+use jungle_engine::{Limits, Searcher};
 
+use crate::brain;
 use crate::rng::SplitMix64;
 use crate::wire::{PlyMove, Snapshot};
-
-/// Transposition table size handed to `Searcher::new`. `TranspositionTable`
-/// rounds down to a power of two and halves it, so this is 8 MiB. Fixed, not
-/// derived from the budget: table size changes search results, and native
-/// parity runs must use the same one.
-pub const POLICY_TT_MB: usize = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -29,14 +28,23 @@ pub enum Level {
 }
 
 impl Level {
-    /// The depth cap per level, shared with the site. Easy and Medium keep the
-    /// depths the site has always used (3 and 5); Hard is bounded only by its
-    /// budget, nodes in the Arena and time on the site.
+    /// The site's depth cap per level. Hard is bounded only by its second.
     pub const fn depth_limit(self) -> Option<i32> {
         match self {
-            Level::Easy => Some(3),
+            Level::Easy => Some(2),
             Level::Medium => Some(5),
             Level::Hard => None,
+        }
+    }
+
+    /// How far the site's AI may stray from the move it thinks best, in
+    /// evaluation units (400 is one logit of winning chances). Easy misjudges
+    /// positions a beginner can punish; Medium only varies its games.
+    pub const fn whim(self) -> i32 {
+        match self {
+            Level::Easy => 160,
+            Level::Medium => 24,
+            Level::Hard => 0,
         }
     }
 
@@ -83,7 +91,7 @@ impl Default for Policy {
 impl Policy {
     pub fn new() -> Policy {
         Policy {
-            searcher: Searcher::new(POLICY_TT_MB),
+            searcher: brain::searcher(log2_for(0)),
         }
     }
 
@@ -94,10 +102,9 @@ impl Policy {
         snap: &Snapshot,
         legal: &[PlyMove],
         node_budget: u32,
-        level: Level,
         seed: u32,
     ) -> u32 {
-        self.decide(snap, legal, node_budget, level, seed).index
+        self.decide(snap, legal, node_budget, seed).index
     }
 
     pub fn decide(
@@ -105,7 +112,6 @@ impl Policy {
         snap: &Snapshot,
         legal: &[PlyMove],
         node_budget: u32,
-        level: Level,
         seed: u32,
     ) -> Decision {
         let unsearched = |index: u32| Decision {
@@ -131,11 +137,10 @@ impl Policy {
         let mut order: Vec<PlyMove> = legal.iter().copied().filter(|m| m.in_bounds()).collect();
         SplitMix64::new(((seed as u64) << 32) ^ pos.key()).shuffle(&mut order);
 
+        self.searcher.resize(log2_for(node_budget as u64));
         self.searcher.reset();
         let limits = Limits {
-            depth: level.depth_limit(),
             nodes: Some(node_budget as u64),
-            exact_nodes: true,
             root_moves: Some(order.iter().map(|m| m.to_engine()).collect()),
             ..Default::default()
         };
@@ -180,7 +185,7 @@ pub fn fallback_index(pos: &Position, legal: &[PlyMove]) -> u32 {
                 _ => continue,
             }
         };
-        if best.map_or(true, |(s, _)| score > s) {
+        if best.is_none_or(|(s, _)| score > s) {
             best = Some((score, i));
         }
     }
@@ -202,11 +207,9 @@ mod tests {
     #[test]
     fn index_is_always_inside_the_list() {
         let (s, legal) = opening_case();
-        for level in [Level::Easy, Level::Medium, Level::Hard] {
-            for budget in [0u32, 1, 50, 1_000, 20_000] {
-                let i = Policy::new().choose(&s, &legal, budget, level, 1);
-                assert!((i as usize) < legal.len(), "{level:?} {budget}: {i}");
-            }
+        for budget in [0u32, 1, 50, 1_000, 20_000] {
+            let i = Policy::new().choose(&s, &legal, budget, 1);
+            assert!((i as usize) < legal.len(), "{budget}: {i}");
         }
     }
 
@@ -214,23 +217,20 @@ mod tests {
     fn same_inputs_same_index_in_any_instance() {
         let (s, legal) = opening_case();
         let mut a = Policy::new();
-        let first = a.choose(&s, &legal, 20_000, Level::Medium, 20261120);
+        let first = a.choose(&s, &legal, 20_000, 20261120);
         // Unrelated work in between must not matter.
         let s1 = apply(&s, legal[5]).unwrap();
         let l1 = legal_moves(&s1.position().unwrap());
-        a.choose(&s1, &l1, 5_000, Level::Hard, 7);
-        assert_eq!(a.choose(&s, &legal, 20_000, Level::Medium, 20261120), first);
-        assert_eq!(
-            Policy::new().choose(&s, &legal, 20_000, Level::Medium, 20261120),
-            first
-        );
+        a.choose(&s1, &l1, 5_000, 7);
+        assert_eq!(a.choose(&s, &legal, 20_000, 20261120), first);
+        assert_eq!(Policy::new().choose(&s, &legal, 20_000, 20261120), first);
     }
 
     #[test]
     fn the_budget_is_a_ceiling() {
         let (s, legal) = opening_case();
         for budget in [1_000u32, 5_000, 20_000] {
-            let d = Policy::new().decide(&s, &legal, budget, Level::Hard, 3);
+            let d = Policy::new().decide(&s, &legal, budget, 3);
             assert!(d.nodes <= budget as u64, "{} > {budget}", d.nodes);
             assert!(d.searched);
         }
@@ -255,30 +255,23 @@ mod tests {
         let i = fallback_index(&pos, &legal) as usize;
         assert_eq!(legal[i], PlyMove::new(2, 3));
         // With no budget at all the fallback is what is returned.
-        let d = Policy::new().decide(&s, &legal, 0, Level::Hard, 0);
+        let d = Policy::new().decide(&s, &legal, 0, 0);
         assert!(!d.searched);
         assert_eq!(legal[d.index as usize], PlyMove::new(2, 3));
     }
 
     #[test]
-    fn seeds_vary_play_without_breaking_determinism() {
-        // The seed only breaks exact score ties at the root (it orders the root
-        // list). Several opening moves tie, so different seeds do pick
-        // different ones there; deeper in a game ties are rarer, by design --
-        // the search, not the seed, decides.
+    fn the_seed_orders_the_search_and_never_breaks_determinism() {
+        // The seed orders the root list, so it only decides between moves the
+        // search cannot tell apart within the budget. It costs no strength, and
+        // where one move is clearly best every seed finds it.
         let (s, legal) = opening_case();
-        let picks: std::collections::BTreeSet<u32> = (0..24)
-            .map(|seed| Policy::new().choose(&s, &legal, 2_000, Level::Easy, seed))
-            .collect();
-        for seed in 0..16 {
-            assert_eq!(
-                Policy::new().choose(&s, &legal, 2_000, Level::Easy, seed),
-                Policy::new().choose(&s, &legal, 2_000, Level::Easy, seed)
-            );
+        let mut searches = std::collections::BTreeSet::new();
+        for seed in 0..12 {
+            let d = Policy::new().decide(&s, &legal, 1_000, seed);
+            assert_eq!(Policy::new().decide(&s, &legal, 1_000, seed), d);
+            searches.insert((d.index, d.score, d.depth));
         }
-        assert!(
-            picks.len() >= 2,
-            "seeds never changed the opening choice: {picks:?}"
-        );
+        assert!(searches.len() >= 2, "the seed is not used: {searches:?}");
     }
 }
