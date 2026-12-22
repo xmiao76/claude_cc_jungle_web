@@ -87,7 +87,11 @@ test('progress messages are forwarded, not treated as replies', async () => {
   assert.deepEqual(seen, [{ type: 'progress', stage: 'engine-download', loaded: 10, total: 100 }]);
 });
 
-test('calls time out instead of hanging forever', async () => {
+test('calls time out instead of hanging forever', async (t) => {
+  // The client's own timer lets Node exit (it is unref'd), and Node 22 then
+  // does so before it fires. This one keeps the test alive until it has.
+  const keepAlive = setInterval(() => {}, 1_000);
+  t.after(() => clearInterval(keepAlive));
   const f = fakeWorkerFactory();
   const c = new EngineClient({ createWorker: f.create, timeoutMs: 20 });
   await assert.rejects(c.getState(), /timed out/);
