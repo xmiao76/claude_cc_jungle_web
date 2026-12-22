@@ -91,7 +91,7 @@ The component imports only `jungle:arena/display@1.0.0` and exports only
 | 3 | Arena binary | ✅ | `npm run test:arena`: all 7 admission checks (`contract: current`), determinism, isolation, flip, one valid frame for every kind of snapshot, full games, budgets. |
 | 4 | Cross-build parity | ✅ | The binary and the native policy choose alike; the Rust adjudicator and the JS referee agree ply by ply; `parity.spec.mjs` compares the site's board with the entrant's, square by square, both ways up. |
 | 5 | End-to-end games | ✅ locally | The release bytes admitted and played in both colours in the browser host; `release/index.html` from `file://` in all four browsers, in a worker and on the main thread, with no request leaving the page. |
-| 6 | Arena upload | ⏳ needs the owner's go-ahead | Upload `release/claude-opus-5-6-claudecode-5.0.0.wasm` at https://jungle-leaderboard.pages.dev/arena/upload/, play each seat and a self-match, and record the outcomes here. |
+| 6 | Arena upload | ✅ uploaded | Published by the owner on 2026-12-22 as Claude-Opus-5.6 · ClaudeCode 5.0.0, SHA-256 `fee9ca0e…`; its rated matches are recorded in the Arena. |
 
 ## Strength (quality goal 2)
 
@@ -184,7 +184,14 @@ without retries: no move late.
 
 ## Deployment
 
-**Not deployed.** The live site, https://claude-jungle.pages.dev, still serves
-4.0.0. `npm run deploy` publishes this build once the owner says so; the 4.0.0
-checks (content type, hash of the served entrant, the E2E suite with
-`JUNGLE_BASE_URL`) apply again then.
+**Deployed 2026-12-22** to https://claude-jungle.pages.dev, from `main` at
+`12375c2` (Cloudflare Pages deployment `2e94a662`), replacing 4.0.0.
+
+- All 92 files served match the build byte for byte. The entrant arrives as
+  `application/wasm` with the SHA-256 in `release/SHA256.txt`.
+- The E2E suite passes against the live address in Chromium, Edge, Firefox and
+  WebKit. The first run began while Cloudflare was still switching versions: four
+  Chromium tests met the old site, and one WebKit test needed a retry. Repeated
+  without retries, all of Chromium passed, and that WebKit test five times in five.
+- No Hard move was late. The slowest took 991 ms, in Firefox: a 291 ms stall,
+  close to the whole 300 ms reserve.
